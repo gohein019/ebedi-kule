@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ebedi Kule — Fantastik MOBA Kule Tırmanışı RPG</title>
+  <meta name="description" content="MOBA bakış açılı fantastik kule tırmanışı prototipi: 13 sınıflı meslek ağacı, her 5 katta boss ve sığınak, 40. seviye sonrası herkese açık çok oyunculu lobi." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- BAŞLIK EKRANI -->
+  <main id="title-screen" class="title-screen">
+    <div class="title-backdrop"></div>
+    <section class="title-panel">
+      <div class="crest">♜ KADİM MÜHÜR KRONİKLERİ</div>
+      <h1>EBEDİ KULE</h1>
+      <p class="subtitle">
+        Göğe saplanan yüz katlı zindan. İlk <b>40 seviyede</b> yalnız tırman, her <b>5. katta</b> Kat Gardiyanı'nı devirip sığınaklara ulaş, <b>Meslek Ağacında</b> kaderini seç ve 40. mührü kırdığında tüm maceracıların buluştuğu <b>Gök Meydanı Açık Lobisine</b> adım at.
+      </p>
+
+      <div class="title-form">
+        <label for="hero-name-input">Maceracı Adı</label>
+        <input id="hero-name-input" type="text" maxlength="18" placeholder="Örn. Alparslan, Lyra..." value="Gezgin" />
+        <button id="btn-continue" class="btn-primary hidden"></button>
+        <button id="btn-new-game" class="btn-primary">🗡️ Kuleye Adım At (Yeni Oyun)</button>
+        <button id="btn-reset-save" class="btn-ghost hidden">Kaydı Sıfırla</button>
+        <button id="btn-export-modal" type="button" class="btn-ghost">📦 Proje Dosyalarını Al (Kopyala / İndir)</button>
+      </div>
+
+      <div class="feature-strip">
+        <div><b>MOBA Kontrolü</b><span>Sağ tık yürü &amp; saldır · Q W E R yetenekler</span></div>
+        <div><b>13 Meslek Dalı</b><span>Çırak → Sv.10 4 Sınıf → Sv.25 8 İhtisas</span></div>
+        <div><b>5-10-15… Boss &amp; Sığınak</b><span>40. kat sonrası canlı çok oyunculu lobi</span></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- OYUN İÇİ HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Üst bilgi -->
+    <header class="top-bar">
+      <div class="loc-box">
+        <div class="loc-row">
+          <span id="hud-location" class="loc-title">1. Kat</span>
+          <span id="hud-mode" class="mode-pill sp">TEK OYUNCULU</span>
+        </div>
+        <div id="hud-objective" class="loc-obj">Kalan Düşman: 8</div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-open-tree" class="hud-btn" title="Meslek Ağacı [C]">
+          🌿 Meslek Ağacı <kbd>C</kbd>
+          <span id="adv-badge" class="adv-dot hidden">!</span>
+        </button>
+        <button id="btn-cam-lock" class="hud-btn" title="Kamera Kilidi [Y]">🎥 Kamera <kbd>Y</kbd></button>
+        <button id="btn-dev-toggle" class="hud-btn" title="Prototip Test Araçları [`]">⚙️ Test</button>
+      </div>
+    </header>
+
+    <!-- Boss Can Barı -->
+    <div id="boss-bar" class="boss-bar hidden">
+      <div id="boss-name" class="boss-name">Grimgor</div>
+      <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+    </div>
+
+    <!-- Orta Bildirim Banner -->
+    <div id="banner" class="banner"></div>
+    <div id="toast" class="toast"></div>
+    <div id="interact-prompt" class="interact-prompt hidden"></div>
+
+    <!-- Prototip Hızlı Test Paneli -->
+    <aside id="dev-panel" class="dev-panel hidden">
+      <div class="dev-title">Prototip Test Konsolu</div>
+      <p>Tüm aşamaları hemen denemek için kısayollar:</p>
+      <div class="dev-grid">
+        <button id="dev-lv5">+5 Seviye</button>
+        <button id="dev-gold">+500 🪙</button>
+        <button id="dev-heal">Tam Şifa</button>
+        <button id="dev-f5">5. Kat (Boss)</button>
+        <button id="dev-f10">10. Kat + Sv.10</button>
+        <button id="dev-f25">25. Kat + Sv.25</button>
+        <button id="dev-f40">40. Kat (Ejder)</button>
+        <button id="dev-hub40">🌐 40 Açık Lobi</button>
+      </div>
+    </aside>
+
+    <!-- Açık Lobi / Çok Oyunculu Sohbet -->
+    <section id="chat-box" class="chat-box hidden">
+      <div class="chat-head">🌐 Gök Meydanı Sohbeti <small>[Enter]</small></div>
+      <div id="chat-log" class="chat-log"></div>
+      <input id="chat-input" type="text" maxlength="140" placeholder="Mesaj yaz ve Enter'a bas..." />
+    </section>
+
+    <!-- Sağ Alt Mini Harita -->
+    <div class="minimap-wrap">
+      <canvas id="minimap" width="168" height="138"></canvas>
+      <div class="mm-help">Sağ Tık: Hareket/Saldırı · Boşluk: Ortala</div>
+    </div>
+
+    <!-- Alt MOBA Yetenek Çubuğu -->
+    <footer class="action-bar">
+      <div class="hero-card">
+        <div id="portrait-ico" class="portrait">🗡️</div>
+        <div class="hero-meta">
+          <div class="hm-top"><span id="hero-class">Çırak</span> · <b>Sv.<span id="hero-lv">1</span></b></div>
+          <div class="hm-stats">⚔️ <span id="stat-atk">10</span> · 🛡️ <span id="stat-def">2</span> · 🪙 <span id="gold-val">0</span></div>
+        </div>
+      </div>
+
+      <div class="CenterHud">
+        <div class="bars-stack">
+          <div class="res-bar hp"><div id="hp-fill" class="fill"></div><span id="hp-text">100 / 100</span></div>
+          <div class="res-bar mp"><div id="mp-fill" class="fill"></div><span id="mp-text">50 / 50</span></div>
+          <div class="res-bar xp"><div id="xp-fill" class="fill"></div><span id="xp-text">DP 0 / 32</span></div>
+        </div>
+        <div class="slots-row">
+          <div id="skill-slots" class="skill-slots"></div>
+          <div class="divider"></div>
+          <div class="potion-slots">
+            <button id="pot-hp" class="skill-slot potion" title="Can İksiri [1]">
+              <span class="s-ico">🧪</span><span class="s-key">1</span><span id="pot-hp-cnt" class="s-cnt">3</span>
+            </button>
+            <button id="pot-mp" class="skill-slot potion" title="Mana İksiri [2]">
+              <span class="s-ico">💧</span><span class="s-key">2</span><span id="pot-mp-cnt" class="s-cnt">2</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODALLAR -->
+  <div id="modal-tree" class="modal-backdrop hidden"></div>
+  <div id="modal-shop" class="modal-backdrop hidden"></div>
+  <div id="modal-export" class="modal-backdrop hidden">
+    <div class="modal-card shop-card">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">TEK ADIMDA KURULUM</div>
+          <h2>Proje Dosyalarını Masaüstüne Çıkar</h2>
+          <p class="npc-quote">Panonun silinmemesi için 2. adımda kopyalama yapmadan komutu klavyeyle yaz.</p>
+        </div>
+        <button class="btn-close" id="export-close">✕</button>
+      </div>
+      <div class="shop-body">
+        <div class="shop-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+          <b>1. Adım — Aşağıdaki Butona Bas (veya kutuya tıklayıp Ctrl + C yap)</b>
+          <button id="btn-copy-b64" type="button" class="btn-primary">⏳ Paket hazırlanıyor...</button>
+          <textarea id="b64-box" readonly rows="2" onclick="this.select()" style="user-select:all;background:#0e0c0a;border:1px solid #433a2f;padding:7px;border-radius:5px;font-family:monospace;font-size:11px;color:#afa38d;resize:none;" placeholder="Yükleniyor..."></textarea>
+        </div>
+        <div class="shop-item" style="flex-direction:column;align-items:stretch;gap:6px;">
+          <b>2. Adım — PowerShell'i Aç ve KOPYALAMA YAPMADAN Klavyeyle Şunu Yazıp Enter'a Bas:</b>
+          <div style="background:#0e0c0a;border:1px solid #c9a257;padding:10px 14px;border-radius:6px;font-family:monospace;font-size:16px;font-weight:700;color:#e6c275;letter-spacing:0.04em;text-align:center;">iex (gcb -Raw)</div>
+          <p>⚠️ Önemli: Bu kısa komutu fareyle kopyalama (yoksa 1. adımdaki paketin üstüne yazar); doğrudan klavyeyle <b>iex (gcb -Raw)</b> yazıp Enter'a bas!</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+  <script>
+    (() => {
+      const openBtn = document.getElementById('btn-export-modal');
+      const modal = document.getElementById('modal-export');
+      const closeBtn = document.getElementById('export-close');
+      const copyBtn = document.getElementById('btn-copy-b64');
+      const box = document.getElementById('b64-box');
+      if (!openBtn || !modal) return;
+      let scriptTxt = '';
+      openBtn.onclick = async () => {
+        modal.classList.remove('hidden');
+        if (!scriptTxt) {
+          copyBtn.disabled = true;
+          copyBtn.textContent = '⏳ Paket yükleniyor...';
+          const r = await fetch('/ebedi-kule.ps1.txt');
+          scriptTxt = (await r.text()).trim();
+          box.value = scriptTxt;
+          copyBtn.disabled = false;
+          copyBtn.textContent = '📋 1. Kurulum Paketini Panoya Kopyala (' + Math.round(scriptTxt.length / 1024) + ' KB)';
+        }
+      };
+      closeBtn.onclick = () => modal.classList.add('hidden');
+      modal.onclick = (e) => { if (e.target === modal) modal.classList.add('hidden'); };
+      copyBtn.onclick = () => {
+        if (!scriptTxt) return;
+        box.focus();
+        box.select();
+        try { document.execCommand('copy'); } catch {}
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(scriptTxt).catch(() => {});
+        }
+        copyBtn.textContent = '✅ Kopyalandı! Şimdi PowerShell\'e klavyeyle: iex (gcb -Raw) yaz';
+      };
+    })();
+  </script>
+</body>
+</html>

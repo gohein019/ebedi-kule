@@ -1,0 +1,49 @@
+// Seviye, deneyim ve stat hesapları.
+import { CLASSES } from '../data/classes.js';
+
+export const MAX_LEVEL = 99;
+
+export function xpToNext(level) {
+  return Math.round(20 + 12 * Math.pow(level, 1.5));
+}
+
+/** Seviye + sınıf + ekipmandan nihai statlar. */
+export function computeStats(save) {
+  const L = save.level;
+  const c = CLASSES[save.classId] || CLASSES.novice;
+  const base = {
+    hp: 100 + 18 * (L - 1),
+    mp: 50 + 6 * (L - 1),
+    atk: 10 + 2.2 * (L - 1),
+    def: 2 + 0.8 * (L - 1),
+    spd: 6,
+  };
+  const weapon = 1 + save.weaponLv * 0.08;
+  const armor = 1 + save.armorLv * 0.08;
+  return {
+    maxHp: Math.round(base.hp * c.mult.hp * armor),
+    maxMp: Math.round(base.mp * c.mult.mp),
+    atk: Math.round(base.atk * c.mult.atk * weapon),
+    def: Math.round(base.def * c.mult.def * armor),
+    spd: base.spd * c.mult.spd,
+    hpRegen: 0.6 + L * 0.08,
+    mpRegen: 1.2 + L * 0.1,
+    crit: 0.08 + (c.id === 'assassin' ? 0.17 : c.id === 'archer' || c.id === 'ranger' ? 0.07 : 0),
+  };
+}
+
+/** XP ekle; seviye atlanırsa atlanan seviye sayısını döndürür. */
+export function addXp(save, amount) {
+  let ups = 0;
+  save.xp += amount;
+  while (save.level < MAX_LEVEL && save.xp >= xpToNext(save.level)) {
+    save.xp -= xpToNext(save.level);
+    save.level++;
+    ups++;
+  }
+  return ups;
+}
+
+/** Demirci yükseltme ücretleri. */
+export const upgradeCost = (lv) => Math.round(30 * Math.pow(1.35, lv));
+export const POTION_PRICES = { hp: 15, mp: 12 };

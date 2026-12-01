@@ -1,0 +1,139 @@
+// Oyuncu karakteri: MOBA kontrolü (sağ tık yürü/saldır), QWER yetenekler.
+import { Entity } from './Entity.js';
+import { Projectile } from './Projectile.js';
+import { CLASSES } from '../data/classes.js';
+import { SKILLS } from '../data/skills.js';
+import { CLASS_LOOKS } from './Models.js';
+import { computeStats } from '../systems/Progression.js';
+import { SkillSystem } from '../systems/SkillSystem.js';
+import { Combat } from '../systems/Combat.js';
+import { angleTo, dist } from '../core/math.js';
+
+export const SLOTS = ['Q', 'W', 'E', 'R'];
+
+export class Player extends Entity {
+  constructor(save) {
+    super({ team: 'player', radius: 0.45, shape: 'humanoid' });
+    this.save = save;
+    this.name = save.name;
+    this.cds = { Q: 0, W: 0, E: 0, R: 0 };
+    this.moveTarget = null;
+    this.attackTarget = null;
+    this.dash = null;
+    this.casting = 0;
+    this.mp = 0;
+    this.refreshStats(true);
+  }
+
+  get cls() { return CLASSES[this.save.classId]; }
+
+  refreshStats(full = false) {
+    const s = computeStats(this.save);
+    const hpPct = full ? 1 : this.hp / this.maxHp;
+    const mpPct = full ? 1 : this.mp / this.maxMp;
+    Object.assign(this, { maxHp: s.maxHp, maxMp: s.maxMp, atk: s.atk, def: s.def, spd: s.spd,
+      hpRegen: s.hpRegen, mpRegen: s.mpRegen, crit: s.crit });
+    this.hp = Math.max(1, Math.round(this.maxHp * hpPct));
+    this.mp = this.maxMp * mpPct;
+    this.color = this.cls.color;
+    this.look = CLASS_LOOKS[this.cls.id] || CLASS_LOOKS.novice;
+    this.basic = this.cls.basic;
+  }
+
+  skillIn(slot) { return this.cls.skills[slot] || null; }
+
+  attackRange() { return this.basic.range + this.mod('rangeAdd'); }
+
+  /** Sağ tık: zemin → yürü, düşman → saldır. */
+  command(game, wx, wz) {
+    const enemy = game.pickUnit(wx, wz, 'enemy');
+    if (enemy) {
+      this.attackTarget = enemy; this.moveTarget = null;
+      game.fx.marker = { x: enemy.x, z: enemy.z, life: 0.5, color: 'rgba(255,80,80,0.9)' };
+    } else {
+      this.attackTarget = null;
+      this.moveTarget = { x: wx, z: wz };
+      game.fx.marker = { x: wx, z: wz, life: 0.5 };
+    }
+  }
+
+  tryCast(game, slot, wx, wz) {
+    const id = this.skillIn(slot);
+    if (!id || !this.alive) return;
+    const s = SKILLS[id];
+    if (this.cds[slot] > 0) { game.hud.toast('Yetenek hazır değil'); return; }
+    if (this.mp < s.mana) { game.hud.toast('Yetersiz mana'); return; }
+    if (this.stunned(game.time)) return;
+    if (SkillSystem.cast(game, this, id, wx, wz)) {
+      this.mp -= s.mana;
+      this.cds[slot] = s.cd;
+      game.hud.flashSlot(slot);
+    }
+  }
+
+  usePotion(game, kind) {
+    const p = this.save.potions;
+    if (!p[kind]) { game.hud.toast(kind === 'hp' ? 'Can iksirin kalmadı' : 'Mana iksirin kalmadı'); return; }
+    p[kind]--;
+    if (kind === 'hp') Combat.heal(game, this, this.maxHp * 0.45);
+    else { this.mp = Math.min(this.maxMp, this.mp + this.maxMp * 0.5); game.fx.float(this.x, this.z, '+Mana', '#6ab8ff', 14); }
+    game.fx.burst(this.x, this.z, kind === 'hp' ? 0xff6a6a : 0x6ab8ff, 12, { up: 4, grav: 0, speed: 1.5 });
+  }
+
+  update(dt, game) {
+    const now = game.time;
+    this.updateCommon(dt, now);
+    Combat.tickDots(game, this);
+    if (!this.alive) return;
+    this.casting = Math.max(0, this.casting - dt);
+    for (const k of SLOTS) this.cds[k] = Math.max(0, this.cds[k] - dt);
+    this.hp = Math.min(this.maxHp, this.hp + this.hpRegen * dt * (game.inCombat ? 1 : 4));
+    this.mp = Math.min(this.maxMp, this.mp + this.mpRegen * dt * (game.inCombat ? 1 : 3));
+
+    if (this.dash) { SkillSystem.updateDash(game, this, dt); return; }
+    if (this.stunned(now)) { this.moving = false; return; }
+
+    // hedef ölü ise bırak
+    if (this.attackTarget && !this.attackTarget.alive) this.attackTarget = null;
+
+    // boştayken menzildeki düşmanı otomatik hedefle (MOBA auto-acquire)
+    if (!this.attackTarget && !this.moveTarget && game.mode === 'floor') {
+      const near = game.nearestEnemy(this.x, this.z, this.attackRange() + 1.5);
+      if (near) this.attackTarget = near;
+    }
+
+    if (this.attackTarget) {
+      const t = this.attackTarget;
+      const reach = this.attackRange() + t.radius;
+      const d = dist(this.x, this.z, t.x, t.z);
+      if (d > reach) {
+        this.moveToward(t.x, t.z, dt, now, reach * 0.95);
+      } else {
+        this.moving = false;
+        this.face(t.x, t.z);
+        if (this.attackCd <= 0) this.basicAttack(game, t);
+      }
+    } else if (this.moveTarget) {
+      if (this.moveToward(this.moveTarget.x, this.moveTarget.z, dt, now, 0.15)) this.moveTarget = null;
+    } else {
+      this.moving = false;
+    }
+  }
+
+  basicAttack(game, t) {
+    const rate = this.basic.rate * this.mod('rateMult');
+    this.attackCd = 1 / rate;
+    this.attackAnim = 1;
+    if (this.basic.projectile) {
+      game.projectiles.push(new Projectile({
+        x: this.x, z: this.z, y: 1.1, angle: angleTo(this.x, this.z, t.x, t.z), speed: 22,
+        range: this.attackRange() + 4, team: 'player', src: this, dmg: this.atk,
+        color: this.basic.projColor || 0xffffff, homing: t, radius: 0.3, size: 0.75,
+      }));
+    } else {
+      Combat.damage(game, this, t, this.atk);
+      game.fx.slash(this.x, this.z, this.facing, 1.4, this.basic.range + 0.4, 0xffffff, 0.15);
+      game.fx.burst(t.x, t.z, 0xffe0b0, 5, { speed: 3, life: 0.25, size: 3 });
+    }
+  }
+}

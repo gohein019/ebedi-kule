@@ -1,0 +1,626 @@
+// ─────────────────────────────────────────────────────────────
+//  ANA OYUN DÖNGÜSÜ & DURUM YÖNETİCİSİ
+//  Akış:
+//    • Kat 1..40 : Tek oyunculu tırmanış
+//    • Her 5. kat: Kat Bossu → kesilince Sığınak (Hub) geçidi açılır
+//    • Sv.10 / Sv.25: Meslek Ağacı terfileri
+//    • 40. Kat Bossu sonrası: Herkese Açık Gök Meydanı Lobisi + 41+ Çok Oyunculu
+// ─────────────────────────────────────────────────────────────
+import { Renderer } from './core/Renderer.js';
+import { Camera } from './core/Camera.js';
+import { Input } from './core/Input.js';
+import { loadSave, newSave, writeSave, clearSave } from './core/Save.js';
+import { dist, pick, rand, hex } from './core/math.js';
+import { CLASSES, availableAdvancements } from './data/classes.js';
+import { isBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
+import { addXp } from './systems/Progression.js';
+import { Effects } from './systems/Effects.js';
+import { Player } from './entities/Player.js';
+import { Unit, Boss } from './entities/Unit.js';
+import { drawEntity, drawPortal, NPC_LOOKS } from './entities/Models.js';
+import { Level } from './world/Level.js';
+import { NetClient } from './net/NetClient.js';
+import { HUD } from './ui/HUD.js';
+import { ClassTreeModal } from './ui/ClassTreeModal.js';
+import { ShopModal } from './ui/ShopModal.js';
+
+export class Game {
+  constructor(canvas) {
+    this.renderer = new Renderer(canvas);
+    this.camera = new Camera();
+    this.input = new Input(canvas);
+    this.fx = new Effects();
+    this.net = new NetClient(this);
+    this.mode = 'title';
+    this.time = 0;
+    this.timers = [];
+    this.units = [];
+    this.projectiles = [];
+    this.npcs = [];
+    this.boss = null;
+    this.floor = 1;
+    this.hubFloor = 0;
+    this.portalCooldown = 0;
+    this.hoveredUnit = null;
+
+    this.treeModal = new ClassTreeModal(this);
+    this.shopModal = new ShopModal(this);
+    this.hud = new HUD(this);
+
+    this.bindInputs();
+    this.setupTitleScreen();
+    this.lastTs = performance.now();
+    requestAnimationFrame((ts) => this.loop(ts));
+  }
+
+  get inCombat() {
+    return this.mode === 'floor' && this.units.some((u) => u.alive && u.team === 'enemy' && u.aggro);
+  }
+
+  // ── BAŞLIK EKRANI & KAYIT ─────────────────────────────────
+  setupTitleScreen() {
+    const titleEl = document.getElementById('title-screen');
+    const nameInput = document.getElementById('hero-name-input');
+    const contBtn = document.getElementById('btn-continue');
+    const newBtn = document.getElementById('btn-new-game');
+    const resetBtn = document.getElementById('btn-reset-save');
+    const existing = loadSave();
+
+    if (existing) {
+      const cls = CLASSES[existing.classId] || CLASSES.novice;
+      contBtn.classList.remove('hidden');
+      contBtn.innerHTML = `${cls.icon} Devam Et — <b>${existing.name}</b> <small>(Sv.${existing.level} ${cls.name} · ${existing.floor}. Kat)</small>`;
+      nameInput.value = existing.name;
+      resetBtn.classList.remove('hidden');
+    } else {
+      contBtn.classList.add('hidden');
+      resetBtn.classList.add('hidden');
+    }
+
+    contBtn.onclick = () => {
+      this.save = existing;
+      titleEl.classList.add('hidden');
+      this.bootWorld();
+    };
+    newBtn.onclick = () => {
+      const nm = nameInput.value.trim().slice(0, 18) || 'Maceracı';
+      this.save = newSave(nm);
+      writeSave(this.save);
+      titleEl.classList.add('hidden');
+      this.bootWorld();
+    };
+    resetBtn.onclick = () => {
+      clearSave();
+      location.reload();
+    };
+  }
+
+  bootWorld() {
+    this.player = new Player(this.save);
+    this.hud.show(true);
+    this.hud.rebuildSkillBar();
+    if (this.save.lastHub > 0 && this.save.floor > this.save.lastHub) {
+      this.enterHub(this.save.lastHub);
+    } else {
+      this.enterFloor(this.save.floor || 1);
+    }
+  }
+
+  persist() { writeSave(this.save); }
+
+  // ── GİRİŞ BAĞLANTILARI (MOBA) ─────────────────────────────
+  bindInputs() {
+    this.input.on('rightclick', () => {
+      if (this.mode === 'title' || this.anyModalOpen()) return;
+      const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
+      if (this.mode === 'hub') {
+        const npc = this.pickNpc(w.x, w.z);
+        if (npc && dist(this.player.x, this.player.z, npc.x, npc.z) < 3.6) {
+          this.interactNpc(npc);
+          return;
+        }
+        this.pendingNpc = npc || null;
+      }
+      this.player.command(this, w.x, w.z);
+    });
+
+    this.input.on('leftclick', () => {
+      if (this.mode !== 'hub' || this.anyModalOpen()) return;
+      const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
+      const npc = this.pickNpc(w.x, w.z);
+      if (npc) {
+        if (dist(this.player.x, this.player.z, npc.x, npc.z) < 3.6) this.interactNpc(npc);
+        else { this.pendingNpc = npc; this.player.command(this, npc.x, npc.z + 1.4); }
+      }
+    });
+
+    this.input.on('wheel', (e) => this.camera.wheel(e.deltaY));
+
+    this.input.on('keydown', ({ key }) => {
+      if (this.mode === 'title') return;
+      if (key === 'Escape') {
+        this.treeModal.close(); this.shopModal.close();
+        return;
+      }
+      if (key === 'Enter') {
+        this.hud.focusChat();
+        return;
+      }
+      if (key === 'c') { this.treeModal.toggle(); return; }
+      if (key === '`' || key === 'Dead' || key === '"') {
+        document.getElementById('dev-panel').classList.toggle('hidden');
+        return;
+      }
+      if (this.anyModalOpen()) return;
+
+      const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
+      if (['q', 'w', 'e', 'r'].includes(key)) {
+        const slot = key.toUpperCase();
+        this.player.tryCast(this, slot, w.x, w.z);
+        this.net.broadcastFx(this.player.x, this.player.z, 2.2, this.player.color);
+      } else if (key === '1') this.player.usePotion(this, 'hp');
+      else if (key === '2') this.player.usePotion(this, 'mp');
+      else if (key === 's') { this.player.moveTarget = null; this.player.attackTarget = null; }
+      else if (key === ' ') this.camera.snap(this.player);
+      else if (key === 'y') {
+        this.camera.locked = !this.camera.locked;
+        this.hud.toast(this.camera.locked ? 'Kamera kilitlendi' : 'Serbest kamera');
+      } else if (key === 'f') this.tryInteract();
+    });
+  }
+
+  anyModalOpen() { return this.treeModal.isOpen || this.shopModal.isOpen; }
+
+  // ── KAT & SIĞINAK GEÇİŞLERİ ───────────────────────────────
+  clearWorld() {
+    this.units.length = 0;
+    this.projectiles.length = 0;
+    this.npcs.length = 0;
+    this.timers.length = 0;
+    this.fx.clear();
+    this.boss = null;
+    this.pendingNpc = null;
+    this.portalCooldown = 1.2;
+  }
+
+  enterFloor(floor) {
+    this.clearWorld();
+    this.mode = 'floor';
+    this.floor = floor;
+    this.save.floor = floor;
+    this.save.maxFloor = Math.max(this.save.maxFloor, floor);
+    this.persist();
+
+    this.level = Level.forFloor(floor);
+    const p = this.player;
+    p.x = this.level.spawn.x; p.z = this.level.spawn.z;
+    p.moveTarget = null; p.attackTarget = null; p.dash = null;
+    p.alive = true;
+    p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.6));
+    this.units.push(p);
+    this.camera.snap(p);
+
+    const cfg = this.level.cfg;
+    if (cfg.boss) {
+      const b = new Boss(cfg.boss, {
+        x: this.level.bossSpawn.x, z: this.level.bossSpawn.z,
+        statScale: cfg.scale, floor,
+      });
+      this.boss = b;
+      this.units.push(b);
+      this.hud.banner(`${floor}. KAT BOSSU — ${b.name}`, 'boss', b.title);
+    } else {
+      let spawned = 0;
+      const perPack = Math.max(2, Math.ceil(cfg.enemyCount / Math.max(1, this.level.packs.length)));
+      this.level.packs.forEach((pk, idx) => {
+        for (let i = 0; i < perPack && spawned < cfg.enemyCount; i++) {
+          const id = pick(cfg.biome.enemies);
+          this.spawnUnit(id, pk.x + rand(-2.2, 2.2), pk.z + rand(-2.2, 2.2), { packId: idx });
+          spawned++;
+        }
+      });
+      while (spawned < cfg.enemyCount) {
+        const x = 4 + Math.random() * (this.level.W - 8);
+        const z = 4 + Math.random() * (this.level.H * 0.7 - 4);
+        if (!this.level.blocked(x, z, 1)) {
+          this.spawnUnit(pick(cfg.biome.enemies), x, z, { packId: -1 });
+          spawned++;
+        }
+      }
+      this.hud.banner(floorTitle(floor), isMultiplayerFloor(floor) ? 'mp' : 'normal',
+        isMultiplayerFloor(floor) ? 'Çok Oyunculu Yıldız Katı' : `${cfg.biome.name} · Tek Oyunculu`);
+    }
+
+    if (isMultiplayerFloor(floor)) this.net.join(`floor:${floor}`);
+    else this.net.leave();
+  }
+
+  enterHub(hubFloor) {
+    this.clearWorld();
+    this.mode = 'hub';
+    this.hubFloor = hubFloor;
+    this.save.lastHub = Math.max(this.save.lastHub, hubFloor);
+    this.save.floor = hubFloor + 1;
+    this.persist();
+
+    const pub = hubIsPublic(hubFloor);
+    this.level = Level.forHub(hubFloor, pub);
+    const p = this.player;
+    p.x = this.level.spawn.x; p.z = this.level.spawn.z;
+    p.moveTarget = null; p.attackTarget = null; p.dash = null;
+    p.alive = true;
+    p.hp = p.maxHp; p.mp = p.maxMp;
+    this.units.push(p);
+    this.camera.snap(p);
+
+    // Sığınak NPC'leri
+    const W = this.level.W, H = this.level.H;
+    this.npcs = [
+      { id: 'blacksmith', name: 'Demirci Borin', role: 'Silah & Zırh', x: 5.2, z: 8.2, facing: 0.6, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.blacksmith },
+      { id: 'alchemist', name: 'Simyacı Miriel', role: 'İksir & Şifa', x: W - 5.2, z: 8.2, facing: 2.5, shape: 'humanoid', scale: 1.0, look: NPC_LOOKS.alchemist },
+      { id: 'master', name: 'Usta Valen', role: 'Meslek Ağacı [C]', x: W / 2 - 5.2, z: H - 6.5, facing: 0.2, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.master },
+      { id: 'herald', name: 'Geçit Muhafızı', role: 'Kat Geçitleri', x: W / 2 + 5.2, z: H - 6.5, facing: 2.9, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.herald },
+    ];
+
+    if (pub) {
+      this.net.join(`hub:${hubFloor}`);
+      this.hud.banner(`GÖK MEYDANI — HERKESE AÇIK LOBİ`, 'mp',
+        `${hubFloor}. Kat Mührü kırıldı! Diğer maceracılarla buluş ve Yıldız Katlarına çık.`);
+      this.hud.addChat('Sistem', `Gök Meydanı açık lobisine hoş geldin! Aynı sunucudaki diğer oyuncular burada görünür.`, 'sys');
+    } else {
+      this.net.leave();
+      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'hub', 'Nefeslen, ekipmanını güçlendir ve bir sonraki beşliğe hazırlan.');
+    }
+  }
+
+  spawnUnit(enemyId, x, z, opts = {}) {
+    const scale = this.level?.cfg?.scale || { hp: 1, atk: 1 };
+    const u = new Unit(enemyId, { x, z, statScale: scale, floor: this.floor, ...opts });
+    this.level.resolve(u);
+    this.units.push(u);
+    return u;
+  }
+
+  remainingEnemies() {
+    return this.units.filter((u) => u.alive && u.team === 'enemy').length;
+  }
+
+  // ── ÖLÜM, GANİMET, MESLEK DEĞİŞİMİ ───────────────────────
+  onDeath(victim) {
+    if (victim === this.player) {
+      this.fx.burst(victim.x, victim.z, 0xff4444, 28, { speed: 5, life: 0.9 });
+      this.hud.banner('DÜŞTÜN!', 'dead', 'Son sığınakta gözlerini yeniden açıyorsun...');
+      setTimeout(() => {
+        if (this.save.lastHub > 0) this.enterHub(this.save.lastHub);
+        else this.enterFloor(Math.max(1, this.floor));
+      }, 2000);
+      return;
+    }
+
+    if (victim.team === 'enemy') {
+      this.fx.burst(victim.x, victim.z, victim.color || 0xffffff, victim.isBoss ? 45 : 16, { speed: victim.isBoss ? 8 : 4, life: 0.7 });
+      const sc = this.level.cfg?.scale || { xp: 8, gold: 3 };
+      const xpGain = Math.round(sc.xp * (victim.xpValue || 1));
+      const goldGain = Math.max(1, Math.round(sc.gold * (victim.goldValue || 1) * rand(0.8, 1.25)));
+      this.save.gold += goldGain;
+      this.save.killed++;
+      this.fx.float(victim.x, victim.z - 0.3, `+${goldGain} 🪙`, '#ffd56b', 14, 1.6);
+      const ups = addXp(this.save, xpGain);
+      if (ups > 0) this.onLevelUp(ups);
+
+      if (this.remainingEnemies() === 0) {
+        this.onFloorCleared(victim.isBoss);
+      }
+      this.persist();
+    }
+  }
+
+  onLevelUp() {
+    const p = this.player;
+    p.refreshStats(true);
+    this.fx.ring(p.x, p.z, 3.5, 0xffe066, 0.7);
+    this.fx.burst(p.x, p.z, 0xffe066, 26, { speed: 4, up: 6, life: 0.9 });
+    this.fx.float(p.x, p.z, `SEVİYE ${this.save.level}!`, '#ffe066', 22, 2.8);
+
+    const adv = availableAdvancements(this.save.classId, this.save.level);
+    if (adv.length > 0) {
+      this.hud.banner(`SEVİYE ${this.save.level} — YENİ MESLEK AÇILDI!`, 'gold', '[C] tuşuyla Meslek Ağacından sınıfını seç!');
+    } else if (this.save.level === SINGLEPLAYER_CAP) {
+      this.hud.banner('SEVİYE 40!', 'mp', '40. Kat Gardiyanı\'nı yendiğinde Herkese Açık Lobi açılacak!');
+    }
+  }
+
+  onFloorCleared(wasBoss) {
+    this.level.portal.active = true;
+    this.fx.ring(this.level.portal.x, this.level.portal.z, 4, 0x7be8ff, 0.9);
+    if (wasBoss) {
+      this.save.lastHub = Math.max(this.save.lastHub, this.floor);
+      this.save.maxFloor = Math.max(this.save.maxFloor, this.floor + 1);
+      if (this.floor === SINGLEPLAYER_CAP) {
+        this.ensureLevel(SINGLEPLAYER_CAP);
+        this.hud.banner('40. KAT MÜHRÜ KIRILDI!', 'mp', 'Kuzeydeki geçitten Herkese Açık Gök Meydanı Lobisine geç!');
+      } else {
+        this.hud.banner('KAT GARDİYANI YIKILDI!', 'gold', `${this.floor}. Kat Sığınağı açıldı — Kuzey geçidine ilerle!`);
+      }
+    } else {
+      this.save.maxFloor = Math.max(this.save.maxFloor, this.floor + 1);
+      this.hud.toast('Kat temizlendi! Kuzeydeki geçit açıldı.');
+    }
+  }
+
+  changeClass(classId) {
+    const cls = CLASSES[classId];
+    if (!cls) return;
+    this.save.classId = classId;
+    this.player.cds = { Q: 0, W: 0, E: 0, R: 0 };
+    this.player.refreshStats(true);
+    this.hud.rebuildSkillBar();
+    this.persist();
+    this.fx.ring(this.player.x, this.player.z, 4, cls.color, 0.8);
+    this.fx.burst(this.player.x, this.player.z, cls.color, 30, { speed: 5, up: 6, life: 1 });
+    this.hud.banner(`${cls.icon} ${cls.name.toUpperCase()} OLDUN!`, 'gold', cls.desc);
+  }
+
+  ensureLevel(targetLv) {
+    if (this.save.level < targetLv) {
+      this.save.level = targetLv;
+      this.save.xp = 0;
+      this.player.refreshStats(true);
+      this.persist();
+    }
+  }
+
+  cheatGainLevels(n) {
+    this.save.level = Math.min(99, this.save.level + n);
+    this.onLevelUp();
+    this.persist();
+  }
+
+  // ── ETKİLEŞİM & HEDEF SEÇİMİ ──────────────────────────────
+  pickUnit(wx, wz, team) {
+    let best = null, bd = 1.5;
+    for (const u of this.units) {
+      if (!u.alive || (team && u.team !== team)) continue;
+      const d = dist(wx, wz, u.x, u.z) - u.radius;
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+
+  nearestEnemy(x, z, maxDist) {
+    let best = null, bd = maxDist;
+    for (const u of this.units) {
+      if (!u.alive || u.team !== 'enemy') continue;
+      const d = dist(x, z, u.x, u.z);
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+
+  pickNpc(wx, wz) {
+    return this.npcs.find((n) => dist(wx, wz, n.x, n.z) < 1.3) || null;
+  }
+
+  nearestNpc(maxDist = 3.2) {
+    let best = null, bd = maxDist;
+    for (const n of this.npcs) {
+      const d = dist(this.player.x, this.player.z, n.x, n.z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  interactNpc(npc) {
+    this.player.moveTarget = null;
+    if (npc.id === 'master') this.treeModal.open();
+    else this.shopModal.open(npc.id);
+  }
+
+  tryInteract() {
+    if (this.mode === 'hub') {
+      const npc = this.nearestNpc(3.5);
+      if (npc) { this.interactNpc(npc); return; }
+    }
+    if (this.level?.portal.active && dist(this.player.x, this.player.z, this.level.portal.x, this.level.portal.z) < 3) {
+      this.usePortal();
+    }
+  }
+
+  usePortal() {
+    if (this.mode === 'hub') {
+      this.enterFloor(this.hubFloor + 1);
+    } else if (isBossFloor(this.floor)) {
+      this.enterHub(this.floor);
+    } else {
+      this.enterFloor(this.floor + 1);
+    }
+  }
+
+  // ── GÜNCELLEME & ÇİZİM DÖNGÜSÜ ────────────────────────────
+  loop(ts) {
+    const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+    this.lastTs = ts;
+    if (this.mode !== 'title') {
+      this.update(dt);
+      this.render(dt);
+      this.hud.update();
+    }
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  update(dt) {
+    this.time += dt;
+    this.portalCooldown = Math.max(0, this.portalCooldown - dt);
+
+    // Zamanlayıcılar
+    for (const tm of this.timers) if (this.time >= tm.at) { tm.done = true; tm.fn(); }
+    this.timers = this.timers.filter((t) => !t.done);
+
+    this.level.update(dt, this);
+
+    for (const u of this.units) u.update(dt, this);
+    // Çarpışma & yumuşak birim ayrıştırma
+    const alive = this.units.filter((u) => u.alive);
+    for (let i = 0; i < alive.length; i++) {
+      for (let j = i + 1; j < alive.length; j++) {
+        const a = alive[i], b = alive[j];
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), m = (a.radius + b.radius) * 0.85;
+        if (d > 0 && d < m) {
+          const push = (m - d) * 0.35;
+          const wa = a.isBoss ? 0.1 : 0.5, wb = b.isBoss ? 0.1 : 0.5;
+          a.x -= (dx / d) * push * wa; a.z -= (dz / d) * push * wa;
+          b.x += (dx / d) * push * wb; b.z += (dz / d) * push * wb;
+        }
+      }
+      this.level.resolve(alive[i]);
+    }
+    this.units = this.units.filter((u) => u.alive || u === this.player);
+
+    for (const pr of this.projectiles) pr.update(dt, this);
+    this.projectiles = this.projectiles.filter((p) => !p.dead);
+
+    this.fx.update(dt, this);
+    this.net.update(dt);
+    this.camera.update(dt, this.player, this.input, this.renderer);
+
+    // Bekleyen NPC'ye vardıysa konuş
+    if (this.pendingNpc && dist(this.player.x, this.player.z, this.pendingNpc.x, this.pendingNpc.z) < 2.8) {
+      const n = this.pendingNpc; this.pendingNpc = null;
+      this.interactNpc(n);
+    }
+
+    // Portal kontrolü
+    const pt = this.level.portal;
+    const nearPortal = pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 1.7;
+    if (nearPortal && this.portalCooldown <= 0 && this.player.alive) {
+      this.usePortal();
+      return;
+    }
+
+    // Etkileşim ipucu
+    const nearNpc = this.mode === 'hub' ? this.nearestNpc(3.2) : null;
+    if (nearNpc) this.hud.setPrompt(`[F] veya Tıkla — ${nearNpc.name} (${nearNpc.role})`);
+    else if (pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 3.4) this.hud.setPrompt(`Geçide yürü — ${pt.label}`);
+    else this.hud.setPrompt('');
+
+    // İmleç altındaki düşman
+    const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
+    this.hoveredUnit = this.pickUnit(w.x, w.z, 'enemy');
+    this.renderer.canvas.style.cursor = this.hoveredUnit ? 'crosshair' : (this.mode === 'hub' && this.pickNpc(w.x, w.z) ? 'pointer' : 'default');
+  }
+
+  render(dt) {
+    const R = this.renderer, c = R.ctx, L = this.level, p = this.player;
+    R.begin(this.camera, dt);
+
+    // Arka plan boşluğu
+    c.fillStyle = '#09080d';
+    c.fillRect(0, 0, R.W, R.H);
+
+    L.drawFloor(R);
+    L.drawBackWalls(R, this.time);
+
+    // Zemin efektleri + oyuncu menzil/hedef halkası
+    R.groundCircle(p.x, p.z, p.radius * 1.35, null, 'rgba(120,255,170,0.55)', 2);
+    if (this.hoveredUnit && this.hoveredUnit.alive) {
+      R.groundCircle(this.hoveredUnit.x, this.hoveredUnit.z, this.hoveredUnit.radius * 1.35, 'rgba(255,60,60,0.14)', 'rgba(255,80,80,0.85)', 2);
+    }
+    this.fx.drawGround(R, this.time);
+
+    // Portal
+    const pCol = this.mode === 'hub' ? '#7be8ff' : isBossFloor(this.floor) ? '#ffd56b' : '#7be8ff';
+    drawPortal(c, R, L.portal.x, L.portal.z, L.portal.active, this.time, pCol);
+    if (L.portal.active) {
+      R.addLight(L.portal.x, L.portal.z, 6, 0.9, 'rgba(110,210,255,0.22)');
+      R.text(L.portal.label, L.portal.x, L.portal.z, 3.1, { size: 12, color: '#d8f6ff' });
+    }
+
+    // Derinlik sıralı çizim (z küçükten büyüğe)
+    const list = L.drawables(R, this.time);
+
+    for (const u of this.units) {
+      if (!u.alive && u !== p) continue;
+      list.push({
+        z: u.z,
+        draw: () => {
+          for (const b of u.buffs) {
+            if (b.color) R.groundCircle(u.x, u.z, u.radius * 1.5, null, hex(b.color), 2);
+          }
+          drawEntity(c, R, u, this.time);
+        },
+      });
+    }
+    for (const n of this.npcs) {
+      list.push({
+        z: n.z,
+        draw: () => {
+          R.groundCircle(n.x, n.z, 0.75, 'rgba(255,213,107,0.12)', 'rgba(255,213,107,0.5)', 1.5);
+          drawEntity(c, R, n, this.time);
+        },
+      });
+    }
+    for (const a of this.net.visibleActors()) {
+      list.push({
+        z: a.z,
+        draw: () => {
+          R.groundCircle(a.x, a.z, 0.6, null, 'rgba(110,198,255,0.5)', 1.5);
+          drawEntity(c, R, a, this.time);
+        },
+      });
+    }
+
+    list.sort((a, b) => a.z - b.z);
+    for (const it of list) it.draw();
+
+    for (const pr of this.projectiles) pr.draw(R);
+    L.drawFrontWall(R);
+
+    // Oyuncu ışığı + aydınlatma katmanı
+    R.addLight(p.x, p.z, 9.5, 1.0, 'rgba(255,220,170,0.08)');
+    R.drawLighting(L.darkness, L.pal.fog);
+
+    // Işık üstü efektler, isimlikler ve hasar sayıları
+    this.fx.drawAir(R);
+    this.drawNameplates(R);
+    this.fx.drawTexts(R);
+  }
+
+  drawNameplates(R) {
+    const p = this.player;
+    // Oyuncu
+    R.bar(p.x, p.z, 2.25, 54, p.hp / p.maxHp, '#52e07a');
+    R.bar(p.x, p.z, 2.13, 54, p.mp / p.maxMp, '#59b4ff', 'rgba(0,0,0,0.6)', 3);
+    R.text(`Sv.${this.save.level} ${p.name}`, p.x, p.z, 2.52, { size: 11, color: '#e9ffe9' });
+    if (p.bubble && p.bubble.until > this.time) {
+      R.text(`«${p.bubble.text}»`, p.x, p.z, 2.95, { size: 12, color: '#fff6cc' });
+    }
+
+    // Düşmanlar & çağrılanlar
+    for (const u of this.units) {
+      if (!u.alive || u === p || R.offscreen(u.x, u.z, 3)) continue;
+      const top = (u.scale || 1) * 1.95;
+      const col = u.team === 'player' ? '#7dffa1' : u.isBoss ? '#ff4747' : '#e05347';
+      R.bar(u.x, u.z, top, u.isBoss ? 86 : 42, u.hp / u.maxHp, col);
+      if (u.isBoss || u === this.hoveredUnit) {
+        R.text(u.name, u.x, u.z, top + 0.3, { size: u.isBoss ? 13 : 11, color: u.isBoss ? '#ffd56b' : '#ffd0c8' });
+      }
+      if (u.stunned(this.time)) R.text('★', u.x, u.z, top + 0.25, { size: 13, color: '#ffe066' });
+    }
+
+    // NPC'ler
+    for (const n of this.npcs) {
+      R.text(n.name, n.x, n.z, 2.35, { size: 12, color: '#ffd56b' });
+      R.text(n.role, n.x, n.z, 2.08, { size: 10, color: '#d8cbb0', weight: 500 });
+    }
+
+    // Diğer oyuncular / lobi yoldaşları
+    for (const a of this.net.visibleActors()) {
+      const cls = CLASSES[a.classId] || CLASSES.novice;
+      R.bar(a.x, a.z, 2.2, 46, (a.hp || 100) / (a.maxHp || 100), '#6ec6ff');
+      R.text(`${cls.icon} Sv.${a.level} ${a.name}`, a.x, a.z, 2.48, { size: 11, color: '#cfeaff' });
+      if (a.bubble && a.bubble.until > this.time) {
+        R.text(`«${a.bubble.text}»`, a.x, a.z, 2.9, { size: 12, color: '#fff6cc' });
+      }
+    }
+  }
+}
