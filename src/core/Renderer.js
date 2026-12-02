@@ -20,17 +20,27 @@ export class Renderer {
     this.camX = 0; this.camZ = 0; this.S = 30;
     this.lights = [];
     this.shake = 0;
+    this.low = false;
+    this.glows = new Map();
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
+  setLow(enabled) {
+    if (this.low === enabled) return;
+    this.low = enabled;
+    this.resize();
+  }
+
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.low ? 1 : 1.5);
     this.dpr = dpr;
     this.W = window.innerWidth; this.H = window.innerHeight;
-    for (const c of [this.canvas, this.light]) {
-      c.width = this.W * dpr; c.height = this.H * dpr;
-    }
+    this.canvas.width = this.W * dpr;
+    this.canvas.height = this.H * dpr;
+    this.lightScale = this.low ? 0.42 : 0.6;
+    this.light.width = this.W * this.lightScale;
+    this.light.height = this.H * this.lightScale;
     this.canvas.style.width = this.W + 'px';
     this.canvas.style.height = this.H + 'px';
   }
@@ -135,13 +145,13 @@ export class Renderer {
 
   /** Işık kaynağı ekle (frame başına). */
   addLight(x, z, radius, intensity = 1, color = null) {
-    this.lights.push({ x, z, radius, intensity, color });
+    if (!this.offscreen(x, z, radius)) this.lights.push({ x, z, radius, intensity, color });
   }
 
   /** Karanlık katmanı + ışık delikleri + renkli parıltı. */
   drawLighting(darkness, tint) {
     if (darkness <= 0) return;
-    const l = this.lctx, dpr = this.dpr;
+    const l = this.lctx, dpr = this.lightScale;
     l.setTransform(dpr, 0, 0, dpr, 0, 0);
     l.globalCompositeOperation = 'source-over';
     l.clearRect(0, 0, this.W, this.H);
@@ -153,17 +163,15 @@ export class Renderer {
     for (const li of this.lights) {
       const p = this.toScreen(li.x, li.z, 0.5);
       const r = li.radius * this.S;
-      const g = l.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      g.addColorStop(0, `rgba(0,0,0,${li.intensity})`);
-      g.addColorStop(0.55, `rgba(0,0,0,${li.intensity * 0.6})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      l.fillStyle = g;
-      l.beginPath(); l.ellipse(p.x, p.y, r, r * 0.8, 0, 0, Math.PI * 2); l.fill();
+      const sprite = this.lightSprite(null);
+      l.globalAlpha = li.intensity;
+      l.drawImage(sprite, p.x - r, p.y - r * .8, r * 2, r * 1.6);
     }
+    l.globalAlpha = 1;
     const c = this.ctx;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(this.light, 0, 0);
+    c.drawImage(this.light, 0, 0, this.canvas.width, this.canvas.height);
     c.restore();
     // renkli parıltılar
     c.save();
@@ -172,13 +180,27 @@ export class Renderer {
       if (!li.color) continue;
       const p = this.toScreen(li.x, li.z, 0.5);
       const r = li.radius * this.S * 0.7;
-      const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      g.addColorStop(0, li.color);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g;
-      c.beginPath(); c.ellipse(p.x, p.y, r, r * 0.75, 0, 0, Math.PI * 2); c.fill();
+      const sprite = this.lightSprite(li.color);
+      c.drawImage(sprite, p.x - r, p.y - r * .75, r * 2, r * 1.5);
     }
     c.restore();
+  }
+
+  lightSprite(color) {
+    const key = color || 'shadow';
+    let sprite = this.glows.get(key);
+    if (sprite) return sprite;
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = 64;
+    const g = sprite.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, color || '#000');
+    if (!color) grad.addColorStop(.55, '#0009');
+    grad.addColorStop(1, '#0000');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    this.glows.set(key, sprite);
+    return sprite;
   }
 
   /** Can barı (overhead). */
