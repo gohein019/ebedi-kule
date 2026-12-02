@@ -1,11 +1,12 @@
 {
   "name": "ebedi-kule",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "MOBA bakış açılı fantastik kule tırmanışı RPG prototipi (1-40 tek oyunculu, 40+ açık lobi & çok oyunculu)",
+  "description": "Hafızalar, nitelikler ve ortak kule savaşları içeren tarayıcı RPG'si",
   "scripts": {
     "start": "node server.mjs",
-    "dev": "node server.mjs"
+    "dev": "node server.mjs",
+    "test": "node --test"
   }
 }
