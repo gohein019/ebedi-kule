@@ -14,6 +14,7 @@ export class Projectile {
     this.team = o.team; this.src = o.src;
     this.dmg = o.dmg ?? 10;
     this.pierce = !!o.pierce; this.aoe = o.aoe || 0;
+    this.echo = o.echo;
     this.effects = o.effects; this.color = o.color ?? 0xffffff;
     this.homing = o.homing || null;    // hedef birim (temel saldırı)
     this.hit = new Set();
@@ -43,7 +44,7 @@ export class Projectile {
       if ((u.x - this.x) ** 2 + (u.z - this.z) ** 2 <= rr * rr) {
         this.hit.add(u);
         if (this.aoe) return this.explode(game);
-        Combat.damage(game, this.src, u, this.dmg, { color: '#ffe9b8' });
+        Combat.damage(game, this.src, u, this.dmg, { color: '#ffe9b8', echo: this.echo });
         Combat.applyEffects(game, this.src, u, this.effects);
         game.fx.burst(this.x, this.z, this.color, 6, { speed: 3, life: 0.3, size: 3 });
         if (!this.pierce) { this.dead = true; return; }
@@ -56,7 +57,7 @@ export class Projectile {
     this.dead = true;
     if (this.aoe) {
       for (const u of Combat.unitsInRadius(game, this.x, this.z, this.aoe, this.team)) {
-        Combat.damage(game, this.src, u, this.dmg);
+        Combat.damage(game, this.src, u, this.dmg, { echo: this.echo });
         Combat.applyEffects(game, this.src, u, this.effects);
       }
       game.fx.ring(this.x, this.z, this.aoe, this.color, 0.35);
