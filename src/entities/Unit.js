@@ -2,6 +2,7 @@
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
 import { Combat } from '../systems/Combat.js';
+import { RANKS } from '../data/adventure.js';
 import { ENEMIES } from '../data/enemies.js';
 import { lookForEnemy, BOSS_LOOKS } from './Models.js';
 import { rand, pick, angleTo, dist } from '../core/math.js';
@@ -14,13 +15,18 @@ export class Unit extends Entity {
   constructor(enemyId, o) {
     const d = ENEMIES[enemyId];
     const sc = o.statScale || { hp: 1, atk: 1 };
+    const rank = RANKS[o.rank] || RANKS.normal;
     super({
       x: o.x, z: o.z, team: o.team || 'enemy', name: d.name,
-      maxHp: Math.round(d.hp * sc.hp), atk: d.atk * sc.atk, def: d.def * (1 + (o.floor || 1) * 0.08),
+      maxHp: Math.round(d.hp * sc.hp * rank.hp), atk: d.atk * sc.atk * rank.atk, def: d.def * (1 + (o.floor || 1) * 0.08),
       spd: d.spd, shape: d.shape, color: d.color, scale: d.scale,
       radius: 0.45 * d.scale + 0.05,
     });
     this.enemyId = enemyId; this.def_ = d;
+    this.rank = o.rank || 'normal';
+    this.mark = !!o.mark;
+    this.encounterAdd = !!o.encounterAdd;
+    this.tacticUntil = 0;
     this.look = lookForEnemy(enemyId);
     this.range = d.range; this.rate = d.rate;
     this.projectile = !!d.projectile; this.projColor = d.projColor;
@@ -35,9 +41,15 @@ export class Unit extends Entity {
   }
 
   findTarget(game) {
+    if (this.taunt?.until > game.time && this.taunt.unit.alive) {
+      const u = this.taunt.unit;
+      return { unit: u, d: dist(this.x, this.z, u.x, u.z) };
+    }
     let best = null, bd = Infinity;
     for (const u of game.units) {
       if (!u.alive || u.team === this.team || u.targetable === false) continue;
+      if (this.isBoss && !u.save) continue;
+      if (this.owner && dist(this.owner.x, this.owner.z, u.x, u.z) > 13) continue;
       const d = (u.x - this.x) ** 2 + (u.z - this.z) ** 2;
       if (d < bd) { bd = d; best = u; }
     }
@@ -63,6 +75,10 @@ export class Unit extends Entity {
       if (this.ttl <= 0) { this.alive = false; game.fx.burst(this.x, this.z, this.color, 10); return; }
     }
     if (this.stunned(now)) { this.moving = false; this.windup = 0; return; }
+    if (this.team === 'enemy' && this.aggro && !this.isBoss && this.tacticUntil <= now) {
+      if (this.def_.tactic === 'heal') this.healNearby(game);
+      else if (this.rank === 'elite') this.eliteAttack(game);
+    }
 
     const { unit: tgt, d } = this.findTarget(game);
     this.target = tgt;
@@ -101,6 +117,39 @@ export class Unit extends Entity {
         this.attackCd = 1 / this.rate;
       }
     }
+  }
+
+  healNearby(game) {
+    const other = game.units.find(u => u !== this && !u.isBoss && u.alive && u.team === this.team &&
+      u.hp < u.maxHp * 0.7 && dist(this.x, this.z, u.x, u.z) < 7);
+    if (!other) return;
+    this.tacticUntil = game.time + 7;
+    Combat.heal(game, other, other.maxHp * 0.18);
+    game.fx.ring(other.x, other.z, 1.7, 0x9bdc78, 0.5);
+  }
+
+  eliteAttack(game) {
+    const target = this.target;
+    if (!target?.alive || dist(target.x, target.z, this.x, this.z) > 8) return;
+    this.tacticUntil = game.time + 8;
+    const { x, z } = target;
+    game.fx.zone({ x, z, r: 1.8, delay: 0.85, color: 0xda83f8, team: this.team, onTick: () => {
+      if (!this.alive) return;
+      for (const u of Combat.unitsInRadius(game, x, z, 1.8, this.team)) Combat.damage(game, this, u, this.atk * 1.4);
+      game.fx.ring(x, z, 1.8, 0xda83f8, 0.32);
+    } });
+  }
+
+  spore(game) {
+    const { x, z } = this;
+    game.fx.zone({ x, z, r: 2.15, delay: 0.7, duration: 2.5, tick: 0.7, color: 0xb2d46b, team: this.team,
+      onTick: () => {
+        for (const u of Combat.unitsInRadius(game, x, z, 2.15, this.team)) {
+          Combat.damage(game, this, u, this.atk * 0.55, { noCrit: true });
+          Combat.applyEffects(game, this, u, { slow: { pct: 0.2, dur: 1 } });
+        }
+      },
+    });
   }
 
   wander(dt, game) {
@@ -144,14 +193,15 @@ export class Boss extends Unit {
     this.look = { ...(BOSS_LOOKS[o.floor] || {}) };
     if (def.shape === 'skeleton') this.look.weapon = this.look.weapon || 'scythe';
     this.radius = 0.45 * def.scale;
-    this.maxHp = this.hp = Math.round(60 * def.hp * sc.hp);
+    this.maxHp = this.hp = Math.round((o.floor % 10 === 0 ? 40 : 30) * def.hp * sc.hp);
     this.atk = 8 * def.atk * sc.atk;
     this.def = 3 + o.floor * 0.6;
     this.spd = 3.4;
     this.range = 2.2 + def.scale * 0.5; this.rate = 0.7;
     this.projectile = false;
     this.aggroRange = 14;
-    this.patternCd = 3;
+    this.patternCd = 2.2;
+    this.allyDamage = 0;
     this.patternIdx = 0;
     this.enraged = false;
     this.charging = null;
@@ -182,17 +232,27 @@ export class Boss extends Unit {
   }
 
   runPattern(p, game) {
-    const tgt = this.target || game.player;
+    const tgt = this.target?.alive ? this.target : this.findTarget(game).unit;
+    if (!tgt) return;
     const atk = this.atk;
     const team = this.team;
     const fx = game.fx;
     switch (p) {
+      case 'chain': this.chainStrike(game, tgt); break;
+      case 'bells': this.bellStrike(game, tgt); break;
+      case 'web': this.webStrike(game, tgt); break;
+      case 'fault': this.faultStrike(game, tgt); break;
+      case 'ice': this.iceStrike(game, tgt); break;
+      case 'embers': this.emberStrike(game, tgt); break;
+      case 'wings': this.wingStrike(game, tgt); break;
+      case 'eclipse': this.eclipseStrike(game, tgt); break;
       case 'slam': {
         const n = this.enraged ? 3 : 1;
         for (let i = 0; i < n; i++) {
           const x = tgt.x + (i ? rand(-3, 3) : 0), z = tgt.z + (i ? rand(-3, 3) : 0);
           fx.zone({ x, z, r: 3, delay: 1.1 + i * 0.25, color: 0xff3a2a, team,
             onTick: (zn) => {
+              if (!this.alive) return;
               for (const u of Combat.unitsInRadius(game, zn.x, zn.z, zn.r, team)) Combat.damage(game, this, u, atk * 2.2);
               fx.ring(zn.x, zn.z, zn.r, 0xff6a3a, 0.4); fx.burst(zn.x, zn.z, 0xbb8866, 20, { speed: 5 });
               game.renderer.addShake(0.3);
@@ -204,6 +264,7 @@ export class Boss extends Unit {
       case 'nova': {
         fx.zone({ x: this.x, z: this.z, r: 6.5, delay: 1.5, color: 0xff2a6a, team, follow: this,
           onTick: (zn) => {
+            if (!this.alive) return;
             for (const u of Combat.unitsInRadius(game, zn.x, zn.z, zn.r, team)) Combat.damage(game, this, u, atk * 2.0);
             fx.ring(zn.x, zn.z, zn.r, 0xff3a8a, 0.6); game.renderer.addShake(0.4);
           } });
@@ -228,10 +289,11 @@ export class Boss extends Unit {
       }
       case 'summon': {
         const id = this.bossDef.summon || 'goblin';
-        const n = this.enraged ? 4 : 3;
+        const active = game.units.filter(u => u.alive && u.encounterAdd && u.team === this.team).length;
+        const n = Math.min(this.enraged ? 3 : 2, 4 - active);
         for (let i = 0; i < n; i++) {
           const a = (i / n) * Math.PI * 2;
-          const u = game.spawnUnit(id, this.x + Math.cos(a) * 3, this.z + Math.sin(a) * 3, { packId: 999 });
+          const u = game.spawnUnit(id, this.x + Math.cos(a) * 3, this.z + Math.sin(a) * 3, { packId: 999, encounterAdd: true });
           u.aggro = true; u.xpValue *= 0.3; u.goldValue = 0;
           fx.burst(u.x, u.z, 0x9b59b6, 14, { speed: 4 });
         }
@@ -246,6 +308,112 @@ export class Boss extends Unit {
         break;
       }
     }
+  }
+
+
+  markedZone(game, x, z, r, delay, color, multiplier, effects) {
+    game.fx.zone({ x, z, r, delay, color, team: this.team, onTick: () => {
+      if (!this.alive) return;
+      for (const u of Combat.unitsInRadius(game, x, z, r, this.team)) {
+        Combat.damage(game, this, u, this.atk * multiplier);
+        Combat.applyEffects(game, this, u, effects);
+      }
+      game.fx.ring(x, z, r, color, 0.35);
+    } });
+  }
+
+  markedLine(game, x, z, angle, length, width, delay, color, hit, after) {
+    game.fx.line(x, z, angle, length, width, delay, `#${color.toString(16).padStart(6, '0')}73`);
+    setTimeoutGame(game, delay, () => {
+      if (!this.alive) return;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const within = (a, b, radius = 0) => {
+        const dx = a - x, dz = b - z, along = dx * c + dz * s;
+        return along >= -radius && along <= length + radius && Math.abs(dz * c - dx * s) <= width / 2 + radius;
+      };
+      if (after?.(within)) return;
+      for (const u of game.units) {
+        if (u.alive && u.team !== this.team && within(u.x, u.z, u.radius * 0.45)) hit(u);
+      }
+    });
+  }
+
+  chainStrike(game, target) {
+    const angle = angleTo(this.x, this.z, target.x, target.z);
+    this.attackAnim = 1;
+    this.facing = angle;
+    this.markedLine(game, this.x, this.z, angle, 14, 2.55, 1.05, 0xf4a35b, u => {
+      Combat.damage(game, this, u, this.atk * 2.3);
+      Combat.applyEffects(game, this, u, { root: 0.72 });
+    }, within => {
+      const pillar = game.level.obstacles.find(o => o.kind === 'pillar' && within(o.x, o.z, o.r));
+      if (!pillar) return false;
+      this.exposedUntil = game.time + 3;
+      this.invulnerableUntil = 0;
+      game.fx.ring(pillar.x, pillar.z, 2.3, 0xf4a35b, 0.65);
+      game.fx.float(this.x, this.z, 'Zincir takıldı!', '#ffc784', 17, this.scale * 2.2);
+      return true;
+    });
+  }
+
+  bellStrike(game, target) {
+    this.invulnerableUntil = game.time + 2.6;
+    const { x, z } = target;
+    for (const [i, off] of [-3.3, 0, 3.3].entries()) {
+      this.markedZone(game, x + off, z + (i % 2 === 0 ? 1.6 : -0.5), 1.55, 0.8 + i * 0.38, 0x8dc6fa, 1.65);
+    }
+    game.fx.float(this.x, this.z, 'Çan Kalkanı', '#a8d4ff', 16, this.scale * 2.2);
+  }
+
+  webStrike(game, target) {
+    const { x, z } = target;
+    this.markedZone(game, x, z, 2.15, 0.95, 0xcc8bd3, 1.25, { root: 1.4 });
+    this.markedZone(game, x - 3.5, z + 1.9, 1.5, 1.4, 0xcc8bd3, 1.1, { slow: { pct: 0.42, dur: 3 } });
+    if (this.enraged) this.markedZone(game, x + 3.5, z - 1.9, 1.5, 1.4, 0xcc8bd3, 1.1, { root: 1 });
+  }
+
+  faultStrike(game, target) {
+    const angle = angleTo(this.x, this.z, target.x, target.z);
+    for (const i of [0, -1, 1]) {
+      this.markedLine(game, this.x, this.z, angle + i * 0.52, 17, 1.8, i === 0 ? 0.8 : 1.35, 0xf6c77a,
+        u => Combat.damage(game, this, u, this.atk * (i === 0 ? 1.9 : 1.5)));
+    }
+  }
+
+  iceStrike(game, target) {
+    const angle = angleTo(this.x, this.z, target.x, target.z);
+    for (let i = 0; i < 5; i++) {
+      const r = 2.3 + i * 2.8;
+      this.markedZone(game, this.x + Math.cos(angle) * r, this.z + Math.sin(angle) * r,
+        1.65, 0.55 + i * 0.19, 0x8de3fa, 1.45, { slow: { pct: 0.35, dur: 2.1 } });
+    }
+  }
+
+  emberStrike(game, target) {
+    const { x, z } = target;
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2;
+      this.markedZone(game, x + Math.cos(a) * 2.3, z + Math.sin(a) * 2.3, 1.45, 0.75 + i * 0.24,
+        0xff7445, 1.35, { dot: { dmg: 0.08, dur: 2 } });
+    }
+  }
+
+  wingStrike(game, target) {
+    const angle = angleTo(this.x, this.z, target.x, target.z);
+    for (const i of [-1.0, -0.58, 0.58, 1.0]) {
+      this.markedLine(game, this.x, this.z, angle + i, 16, 2, 1.18, 0xf482a7,
+        u => Combat.damage(game, this, u, this.atk * 1.85));
+    }
+  }
+
+  eclipseStrike(game, target) {
+    const a = angleTo(this.x, this.z, target.x, target.z);
+    for (let i = 0; i < 7; i++) {
+      const angle = a + (i + 1) * Math.PI / 4;
+      this.markedZone(game, this.x + Math.cos(angle) * 7, this.z + Math.sin(angle) * 7,
+        2.65, 1.1, 0xc6a7fc, 1.75);
+    }
+    this.markedZone(game, this.x, this.z, 2.4, 1.1, 0xc6a7fc, 1.35);
   }
 
   updateCharge(dt, game) {
