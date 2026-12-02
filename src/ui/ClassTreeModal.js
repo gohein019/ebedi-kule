@@ -3,7 +3,7 @@
 //  Çırak → 4 Temel Sınıf (Sv.10) → 8 İleri Sınıf (Sv.25)
 //  SVG bağlantı çizgileri ile tam ağaç görünümü + sınıf seçimi.
 // ─────────────────────────────────────────────────────────────
-import { CLASSES, childrenOf, lineage } from '../data/classes.js';
+import { canChangeClass, CLASS_LIST, CLASSES, childrenOf, lineage } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
 import { hex } from '../core/math.js';
 
@@ -30,13 +30,13 @@ export class ClassTreeModal {
 
   canAdvanceTo(cls) {
     const s = this.game.save;
-    return cls.parent === s.classId && s.level >= cls.reqLevel;
+    return !this.game.net.battle && canChangeClass(s, cls.id, this.game.mode === 'hub');
   }
 
   advance(classId) {
     const cls = CLASSES[classId];
     if (!cls || !this.canAdvanceTo(cls)) return;
-    this.game.changeClass(classId);
+    if (!this.game.changeClass(classId)) return;
     this.selected = classId;
     this.render();
   }
@@ -51,7 +51,7 @@ export class ClassTreeModal {
       const owned = pathIds.has(c.id);
       const current = c.id === save.classId;
       const unlockable = this.canAdvanceTo(c);
-      const reachable = c.parent === save.classId;
+      const reachable = c.parent === save.classId || c.tier === 3 || unlockable;
       const cls = ['tree-node', owned && 'owned', current && 'current', unlockable && 'unlockable',
         !owned && !reachable && 'locked', this.selected === c.id && 'selected'].filter(Boolean).join(' ');
       return `<button class="${cls}" data-cls="${c.id}" style="--c:${hex(c.color)}">
@@ -85,6 +85,8 @@ export class ClassTreeModal {
       actionBtn = `<div class="adv-note ok">Şu anki mesleğin</div>`;
     } else if (this.canAdvanceTo(sel)) {
       actionBtn = `<button class="btn-primary adv-btn" id="btn-advance">${sel.icon} ${sel.name} Mesleğine Yüksel!</button>`;
+    } else if (sel.tier === 3) {
+      actionBtn = '<div class="adv-note">Sv.40’da sığınakta Usta Valen yanında seçilebilir.</div>';
     } else if (sel.parent === save.classId) {
       actionBtn = `<div class="adv-note">Yükselmek için <b>Seviye ${sel.reqLevel}</b> gerekli (Şu an: Sv.${save.level})</div>`;
     } else if (pathIds.has(sel.id)) {
@@ -119,6 +121,10 @@ export class ClassTreeModal {
               <div class="tier-branches">
                 ${t1.map((p) => `<div class="branch-pair">${childrenOf(p.id).map(nodeHtml).join('')}</div>`).join('')}
               </div>
+            </div>
+            <div class="tier-row" data-tier="3">
+              <div class="tier-tag">Usta Meslekler · Sv.40 · Sığınak</div>
+              <div class="tier-group">${CLASS_LIST.filter(c => c.tier === 3).map(nodeHtml).join('')}</div>
             </div>
           </div>
           <aside class="tree-detail">
