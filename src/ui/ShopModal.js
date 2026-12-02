@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 //  SIĞINAK (HUB) DİYALOGLARI: Demirci, Simyacı, Geçit Muhafızı
 // ─────────────────────────────────────────────────────────────
-import { upgradeCost, POTION_PRICES } from '../systems/Progression.js';
+import { upgradeCost, POTION_PRICES, FORGE_CAP } from '../systems/Progression.js';
 import { BOSS_EVERY, SINGLEPLAYER_CAP } from '../data/floors.js';
 
 export class ShopModal {
@@ -33,18 +33,19 @@ export class ShopModal {
         <div class="shop-gold">Kesendeki Altın: <b>🪙 ${s.gold}</b></div>
         <div class="shop-item">
           <div>
-            <b>⚔️ Silah Bileme (+${s.weaponLv} → +${s.weaponLv + 1})</b>
+            <b>⚔️ Silah Bileme (+${s.weaponLv} → ${s.weaponLv >= FORGE_CAP ? "Azami" : "+" + (s.weaponLv + 1)})</b>
             <p>Saldırı gücünü kalıcı olarak +%8 artırır.</p>
           </div>
-          <button class="btn-gold" id="buy-wpn" ${s.gold < wc ? 'disabled' : ''}>🪙 ${wc}</button>
+          <button class="btn-gold" id="buy-wpn" ${s.gold < wc || s.weaponLv >= FORGE_CAP ? 'disabled' : ''}>🪙 ${wc}</button>
         </div>
         <div class="shop-item">
           <div>
-            <b>🛡️ Zırh Perçinleme (+${s.armorLv} → +${s.armorLv + 1})</b>
+            <b>🛡️ Zırh Perçinleme (+${s.armorLv} → ${s.armorLv >= FORGE_CAP ? "Azami" : "+" + (s.armorLv + 1)})</b>
             <p>Azami can ve savunmayı kalıcı olarak +%8 artırır.</p>
           </div>
-          <button class="btn-gold" id="buy-arm" ${s.gold < ac ? 'disabled' : ''}>🪙 ${ac}</button>
-        </div>`;
+          <button class="btn-gold" id="buy-arm" ${s.gold < ac || s.armorLv >= FORGE_CAP ? 'disabled' : ''}>🪙 ${ac}</button>
+        </div>
+        <div class="shop-item"><div><b>Silaha nitelik işle</b><p>Neris’ten aldığın taşı bir silah Hafızasına bağla.</p></div><button class="btn-gold" id="open-etch">Nitelikler</button></div>`;
     } else if (this.kind === 'alchemist') {
       title = 'Simyacı Miriel';
       sub = '«Kaynamış ejder kökü mü, yoksa mavi yıldız özü mü?»';
@@ -118,13 +119,14 @@ export class ShopModal {
 
     this.el.querySelector('#shop-close').onclick = () => this.close();
     const bind = (id, fn) => { const b = this.el.querySelector(id); if (b) b.onclick = fn; };
+    bind('#open-etch', () => this.game.adventureModal.open('forge'));
     bind('#buy-wpn', () => {
       const c = upgradeCost(s.weaponLv);
-      if (s.gold >= c) { s.gold -= c; s.weaponLv++; this.game.player.refreshStats(); this.game.persist(); this.render(); }
+      if (s.gold >= c && s.weaponLv < FORGE_CAP) { s.gold -= c; s.weaponLv++; this.game.player.refreshStats(); this.game.persist(); this.render(); }
     });
     bind('#buy-arm', () => {
       const c = upgradeCost(s.armorLv);
-      if (s.gold >= c) { s.gold -= c; s.armorLv++; this.game.player.refreshStats(); this.game.persist(); this.render(); }
+      if (s.gold >= c && s.armorLv < FORGE_CAP) { s.gold -= c; s.armorLv++; this.game.player.refreshStats(); this.game.persist(); this.render(); }
     });
     bind('#buy-hp', () => {
       if (s.gold >= POTION_PRICES.hp) { s.gold -= POTION_PRICES.hp; s.potions.hp++; this.game.persist(); this.render(); }
