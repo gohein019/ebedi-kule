@@ -9,16 +9,16 @@ import { hex, shade, rgba } from '../core/math.js';
 
 // Sınıf görünümleri
 export const CLASS_LOOKS = {
-  novice:       { body: 0x8a6d4b, hat: 'band', weapon: 'sword', cape: 0x5a4632 },
-  warrior:      { body: 0xa93226, hat: 'helmet', weapon: 'sword', shield: 0x95a5a6, cape: 0x641e16 },
-  mage:         { body: 0x2e5cb8, hat: 'wizard', weapon: 'staff', orb: 0x6ab8ff, robe: true },
-  archer:       { body: 0x2f7d3a, hat: 'hood', weapon: 'bow', cape: 0x1d4d24 },
+  novice:       { body: 0x635040, hat: 'band', weapon: 'sword', cape: 0x464757, trim: 0xa68755, costume: 'leather' },
+  warrior:      { body: 0xa93226, hat: 'helmet', weapon: 'sword', shield: 0x95a5a6, cape: 0x641e16, trim: 0xc29663, costume: 'plate' },
+  mage:         { body: 0x2e5cb8, hat: 'wizard', weapon: 'staff', orb: 0x6ab8ff, robe: true, trim: 0x91aed8 },
+  archer:       { body: 0x425d36, hat: 'hood', weapon: 'bow', cape: 0x3f5236, trim: 0xbaa47a, costume: 'ranger' },
   cleric:       { body: 0xf3eac2, hat: 'halo', weapon: 'mace', robe: true, trim: 0xd4ac0d },
   paladin:      { body: 0xdfe6ee, hat: 'helmet', weapon: 'greatsword', shield: 0xf4d03f, cape: 0x1f3a93, trim: 0xf4d03f },
   berserker:    { body: 0x7b241c, hat: 'horns', weapon: 'axe', cape: 0x3b2a20 },
   elementalist: { body: 0xb03a2e, hat: 'wizard', weapon: 'staff', orb: 0xff8c1a, robe: true, trim: 0xf5b041 },
   necromancer:  { body: 0x2b1a38, hat: 'hood', weapon: 'scythe', robe: true, eyes: 0x7dff7d },
-  ranger:       { body: 0x1e5631, hat: 'hood', weapon: 'bow', cape: 0x6e4b2a },
+  ranger:       { body: 0x365b48, hat: 'hood', weapon: 'bow', cape: 0x345d50, trim: 0xb89b65, costume: 'ranger' },
   assassin:     { body: 0x1c2833, hat: 'hood', weapon: 'dagger', mask: true, eyes: 0xff5555, cape: 0x111111 },
   high_priest:  { body: 0xfffbe8, hat: 'crown', halo: true, weapon: 'staff', orb: 0xfff3a0, robe: true, trim: 0xd4ac0d },
   druid:        { body: 0x5d7c2f, hat: 'antlers', weapon: 'staff', orb: 0x9be36a, robe: true },
@@ -30,13 +30,15 @@ const ENEMY_LOOKS = {
   goblin_shaman: { skin: 0x3f8f6f, body: 0x4a3b2a, hat: 'hood', ears: true, weapon: 'staff', orb: 0x7dff6a },
   orc:           { skin: 0x4e7a2e, body: 0x5b3a1e, hat: 'band', tusks: true, weapon: 'axe' },
   dark_knight:   { skin: 0x222222, body: 0x2c2c3a, hat: 'helmet', weapon: 'greatsword', eyes: 0xff3030, cape: 0x4a0d0d },
-  skel_archer:   { weapon: 'bow' },
+  skel_archer:   { weapon: 'bow', cape: 0x564452 },
+  grave_guard:   { weapon: 'sword', shield: 0x837c68, cape: 0x493b39, hat: 'helmet' },
+  root_caller:   { body: 0x4a6841, hat: 'antlers', weapon: 'staff', orb: 0xb4d891, robe: true, trim: 0x8cbd72 },
   skeleton:      { weapon: 'sword', eyes: 0x7dff7d },
 };
 
 // Boss ek görünümleri
 export const BOSS_LOOKS = {
-  5:  { skin: 0x6b8e23, body: 0x8b5a2b, hat: 'crown', ears: true, weapon: 'club' },
+  5:  { skin: 0x76854b, body: 0x6b453a, cape: 0x713231, hat: 'crown', ears: true, weapon: 'mace', trim: 0xcf9862, plated: true, costume: 'plate' },
   10: { weapon: 'scythe', crown: true, eyes: 0x66ccff },
   30: { skin: 0x6e2c00, body: 0x4a2a12, hat: 'horns', weapon: 'axe', tusks: true },
   35: { wings: true, horns: true },
@@ -47,6 +49,8 @@ export const NPC_LOOKS = {
   blacksmith: { skin: 0xe0ac69, body: 0x5d4037, hat: 'band', weapon: 'hammer', beard: 0x3e2723, apron: true },
   alchemist:  { skin: 0xf1c27d, body: 0x1a5276, hat: 'wizard', weapon: 'staff', orb: 0x58d68d, robe: true },
   master:     { skin: 0xf1c27d, body: 0x7e5109, hat: 'none', weapon: 'staff', orb: 0xfff3a0, robe: true, beard: 0xecf0f1 },
+  neris:      { skin: 0xbf8e78, body: 0x543454, cape: 0x56334f, hat: 'hood', weapon: 'staff', orb: 0xe6ba7d, robe: true, trim: 0xc6a060 },
+  company:    { skin: 0xca9e83, body: 0x466052, cape: 0x324a4a, hat: 'hood', weapon: 'bow', trim: 0xbb9a6e, costume: 'ranger' },
   herald:     { skin: 0xe0ac69, body: 0x922b21, hat: 'helmet', weapon: 'spear', cape: 0x1f3a93 },
 };
 
@@ -92,6 +96,7 @@ function humanoid(ctx, k, e, t) {
   const bone = e.color ?? 0xe6e1cf;
 
   ctx.translate(0, -bob);
+  const trim = L.trim ?? 0x897059;
 
   // pelerin (arkada)
   if (L.cape != null) {
@@ -103,17 +108,35 @@ function humanoid(ctx, k, e, t) {
     ctx.lineTo(-0.05 * k + wave, -0.3 * hk);
     ctx.lineTo(-0.42 * k + wave, -0.32 * hk);
     ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = e._flash ? '#fff' : shade(L.cape, 0.28);
+    ctx.lineWidth = k * 0.018;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-0.12 * k, -1.2 * hk);
+    ctx.quadraticCurveTo(-0.24 * k, -0.85 * hk, (-0.25 + wave) * k, -0.32 * hk);
+    ctx.stroke();
   }
 
   // bacaklar
   if (!L.robe) {
     const legCol = skeleton ? hex(bone) : shade(body, -0.45);
-    fill(ctx, e, legCol);
-    ctx.fillRect(-0.16 * k + walk * 0.12 * k, -0.7 * hk, 0.13 * k, 0.7 * hk);
-    ctx.fillRect(0.04 * k - walk * 0.12 * k, -0.7 * hk, 0.13 * k, 0.7 * hk);
-    fill(ctx, e, '#2a1d14');
-    ctx.fillRect(-0.18 * k + walk * 0.12 * k, -0.08 * hk, 0.18 * k, 0.08 * hk);
-    ctx.fillRect(0.03 * k - walk * 0.12 * k, -0.08 * hk, 0.18 * k, 0.08 * hk);
+    for (const side of [-1, 1]) {
+      const x = (side * 0.105 + walk * -side * 0.11) * k;
+      fill(ctx, e, legCol);
+      ctx.beginPath();
+      ctx.ellipse(x, -0.42 * hk, 0.087 * k, 0.325 * hk, side * 0.04, 0, Math.PI * 2);
+      ctx.fill();
+      fill(ctx, e, shade(body, -0.5));
+      ctx.beginPath();
+      roundRectPath(ctx, x - .081 * k, -.3 * hk, .168 * k, .28 * hk, .045 * k);
+      ctx.fill();
+      fill(ctx, e, shade(trim, -0.32));
+      ctx.fillRect(x - .069 * k, -.25 * hk, .135 * k, .023 * hk);
+      fill(ctx, e, '#211b1b');
+      ctx.beginPath();
+      ctx.ellipse(x + .04 * k, -.032 * hk, .123 * k, .052 * hk, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // arka kol
@@ -150,10 +173,15 @@ function humanoid(ctx, k, e, t) {
       fill(ctx, e, hex(L.trim));
       ctx.fillRect(-0.04 * k, -1.3 * hk, 0.08 * k, (L.robe ? 1.3 : 0.66) * hk);
     }
+    drawCostume(ctx, k, hk, L, e, body, trim);
     if (L.apron) { fill(ctx, e, '#3e2723'); ctx.fillRect(-0.18 * k, -1.1 * hk, 0.36 * k, 0.6 * hk); }
     // kemer
     fill(ctx, e, shade(body, -0.55));
     ctx.fillRect(-0.27 * k, -0.78 * hk, 0.54 * k, 0.07 * hk);
+    fill(ctx, e, shade(trim, 0.18));
+    ctx.fillRect(0.03 * k, -0.785 * hk, 0.09 * k, 0.082 * hk);
+    fill(ctx, e, shade(body, -0.65));
+    ctx.fillRect(0.052 * k, -0.764 * hk, 0.045 * k, 0.034 * hk);
   }
 
   // kafa
@@ -173,6 +201,8 @@ function humanoid(ctx, k, e, t) {
       ctx.beginPath(); ctx.moveTo(-0.15 * k, hy); ctx.lineTo(-0.38 * k, hy - 0.12 * k); ctx.lineTo(-0.12 * k, hy - 0.1 * k); ctx.fill();
     }
     // gözler
+    ctx.fillStyle = shade(skin, -0.20);
+    ctx.beginPath(); ctx.ellipse(0.08 * k, hy + 0.035 * k, 0.104 * k, 0.11 * k, 0.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = L.eyes != null ? hex(L.eyes) : '#1b1b1b';
     ctx.fillRect(0.06 * k, hy - 0.04 * k, 0.05 * k, 0.06 * k);
     ctx.fillRect(0.14 * k, hy - 0.04 * k, 0.04 * k, 0.06 * k);
@@ -191,7 +221,19 @@ function humanoid(ctx, k, e, t) {
   ctx.translate(0.2 * k, -1.18 * hk);
   ctx.rotate(-0.35 + walk * 0.35 - swing * 1.9 + (e.casting ? -1.2 : 0));
   fill(ctx, e, skeleton ? hex(bone) : shade(body, -0.1));
-  ctx.fillRect(-0.06 * k, 0, 0.12 * k, 0.45 * hk);
+  ctx.beginPath();
+  roundRectPath(ctx, -0.087 * k, -0.035 * hk, 0.17 * k, 0.43 * hk, 0.05 * k);
+  ctx.fill();
+  if (!skeleton) {
+    fill(ctx, e, shade(trim, L.plated ? 0.12 : -0.29));
+    ctx.beginPath();
+    roundRectPath(ctx, -0.09 * k, 0.20 * hk, 0.18 * k, 0.16 * hk, 0.04 * k);
+    ctx.fill();
+    fill(ctx, e, shade(skin, -0.17));
+    ctx.beginPath();
+    ctx.ellipse(0.012 * k, 0.405 * hk, 0.066 * k, 0.066 * hk, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.translate(0, 0.45 * hk);
   drawWeapon(ctx, k, L.weapon, L, e);
   ctx.restore();
@@ -205,6 +247,46 @@ function humanoid(ctx, k, e, t) {
     ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
     fill(ctx, e, shade(L.shield, -0.3)); ctx.fillRect(0.28 * k, -1.15 * hk, 0.04 * k, 0.4 * hk);
+  }
+}
+
+
+function drawCostume(ctx, k, h, look, entity, body, trim) {
+  const plate = look.plated || look.costume === 'plate';
+  const outdoors = look.costume === 'ranger';
+  if (look.robe) {
+    ctx.strokeStyle = entity._flash ? '#fff' : shade(trim, -0.18);
+    ctx.lineWidth = k * 0.018;
+    ctx.beginPath();
+    ctx.moveTo(-0.23 * k, -1.25 * h); ctx.lineTo(-0.28 * k, -0.2 * h);
+    ctx.lineTo(0.27 * k, -0.2 * h); ctx.lineTo(0.22 * k, -1.26 * h);
+    ctx.stroke();
+  } else {
+    for (const side of [-1, 1]) {
+      const color = plate ? shade(trim, side > 0 ? 0.16 : -0.05) : shade(body, side > 0 ? 0.24 : 0.06);
+      fill(ctx, entity, color);
+      ctx.beginPath();
+      ctx.moveTo(side * 0.10 * k, -1.31 * h);
+      ctx.quadraticCurveTo(side * 0.34 * k, -1.42 * h, side * (plate ? 0.36 : 0.3) * k, -1.17 * h);
+      ctx.lineTo(side * 0.16 * k, -1.12 * h);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = entity._flash ? '#fff' : shade(trim, -0.26); ctx.lineWidth = k * 0.018; ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = entity._flash ? '#fff' : shade(trim, -0.23);
+  ctx.lineWidth = (outdoors ? 0.065 : 0.026) * k;
+  ctx.beginPath(); ctx.moveTo(-0.19 * k, -1.25 * h);
+  ctx.quadraticCurveTo(-0.07 * k, -1.10 * h, 0.18 * k, -0.8 * h); ctx.stroke();
+  if (outdoors) {
+    ctx.save();
+    ctx.translate(-0.21 * k, -1.13 * h); ctx.rotate(-0.35);
+    fill(ctx, entity, '#48402d');
+    ctx.beginPath(); roundRectPath(ctx, -0.10 * k, -0.3 * h, 0.15 * k, 0.58 * h, 0.035 * k); ctx.fill();
+    for (const dx of [-0.08, 0, 0.04]) {
+      fill(ctx, entity, '#c1aa7c');
+      ctx.fillRect(dx * k, -0.42 * h, 0.019 * k, 0.19 * h);
+    }
+    ctx.restore();
   }
 }
 
@@ -262,7 +344,7 @@ function drawCrown(ctx, k, hy, hr, e) {
 }
 
 function drawWeapon(ctx, k, w, L, e) {
-  const metal = e._flash ? '#fff' : '#d5dbdb';
+  const metal = e._flash ? '#fff' : L.edge != null ? hex(L.edge) : '#d5dbdb';
   const wood = e._flash ? '#fff' : '#6e4b2a';
   switch (w) {
     case 'sword':
