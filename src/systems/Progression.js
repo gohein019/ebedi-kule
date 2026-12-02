@@ -1,4 +1,5 @@
 // Seviye, deneyim ve stat hesapları.
+import { BALANCE } from '../data/balance.js';
 import { CLASSES } from '../data/classes.js';
 import { equipped } from './Adventure.js';
 
@@ -50,6 +51,20 @@ export function addXp(save, amount) {
 }
 
 /** Demirci yükseltme ücretleri. */
-export const upgradeCost = (lv) => Math.min(110, 18 + 8 * lv);
-export const FORGE_CAP = 12;
+const forge = BALANCE.forge;
+export const FORGE_CAP = forge.cap;
+export function upgradeCost(level) {
+  const step = Math.max(0, level - forge.advanced + 1);
+  return step ? { gold: forge.advancedGold + forge.curve * step ** 2, essence: forge.essenceStep * step }
+    : { gold: forge.baseGold + forge.goldStep * level, essence: 0 };
+}
+export function buyUpgrade(save, key) {
+  if (!['weaponLv', 'armorLv'].includes(key) || save[key] >= FORGE_CAP) return false;
+  const cost = upgradeCost(save[key]);
+  if (save.gold < cost.gold || save.essence < cost.essence) return false;
+  save.gold -= cost.gold;
+  save.essence -= cost.essence;
+  save[key]++;
+  return true;
+}
 export const POTION_PRICES = { hp: 15, mp: 12 };

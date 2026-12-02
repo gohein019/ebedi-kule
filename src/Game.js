@@ -29,6 +29,7 @@ import { activateEvent, awardKill, collectLoot, Companion, drawExpedition, encou
 
 export class Game {
   constructor(canvas) {
+    this.devMode = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     this.renderer = new Renderer(canvas);
     this.camera = new Camera();
     this.input = new Input(canvas);
@@ -162,7 +163,7 @@ export class Game {
         return;
       }
       if (key === 'c' && !this.adventureModal.isOpen) { this.treeModal.toggle(); return; }
-      if (key === '`' || key === 'Dead' || key === '"') {
+      if (this.devMode && (key === '`' || key === 'Dead' || key === '"')) {
         document.getElementById('dev-panel').classList.toggle('hidden');
         return;
       }
@@ -209,6 +210,7 @@ export class Game {
     this.fx.clear();
     this.boss = null;
     this.pendingNpc = null;
+    if (this.player) this.player.netBuffs = null;
     this.loot = [];
     this.companion = null;
     this.floorEvent = null;
@@ -338,6 +340,7 @@ export class Game {
     }
 
     if (victim.team === 'enemy') {
+      if (victim.isBoss) for (const unit of this.units) if (unit.encounterAdd) unit.alive = false;
       this.fx.burst(victim.x, victim.z, victim.color || 0xffffff, victim.isBoss ? 45 : 16, { speed: victim.isBoss ? 8 : 4, life: 0.7 });
       const sc = this.level.cfg?.scale || { xp: 8, gold: 3 };
       const reward = victim.encounterAdd ? 0 : RANKS[victim.rank]?.reward || 1;
@@ -444,7 +447,8 @@ export class Game {
   }
 
   pickNpc(wx, wz) {
-    return this.npcs.find((n) => dist(wx, wz, n.x, n.z) < 1.3) || null;
+    return this.npcs.filter(n => Math.abs(wx - n.x) <= .9 * n.scale &&
+      wz >= n.z - 2.5 * n.scale && wz <= n.z + .55 * n.scale).sort((a, b) => b.z - a.z)[0] || null;
   }
 
   nearestNpc(maxDist = 3.2) {
@@ -494,12 +498,17 @@ export class Game {
   loop(ts) {
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
-    if (this.mode !== 'title') {
+    try {
+      if (this.mode === 'title') return;
       this.update(dt);
       this.render(dt);
       if (ts >= this.nextHudAt) { this.hud.update(); this.nextHudAt = ts + 75; }
+    } catch (error) {
+      if (!this.lastFrameError || ts - this.lastFrameError > 2000) console.error('Oyun karesi', error);
+      this.lastFrameError = ts;
+    } finally {
+      requestAnimationFrame((t) => this.loop(t));
     }
-    requestAnimationFrame((t) => this.loop(t));
   }
 
   simulate(dt) {
@@ -605,7 +614,7 @@ export class Game {
       list.push({
         z: u.z,
         draw: () => {
-          for (const b of u.buffs) {
+          for (const b of (u.netBuffs || u.buffs)) {
             if (b.color) R.groundCircle(u.x, u.z, u.radius * 1.5, null, hex(b.color), 2);
           }
           drawEntity(c, R, u, this.time);

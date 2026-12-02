@@ -42,7 +42,8 @@ test('nitelik maliyeti bir kez alınır ve Ateşli Ok gerçek yanma tanımlar', 
   assert.equal(skill.rank, 2);
   assert.ok(skill.effects.dot.dur > 0);
   assert.ok(skill.pierce);
-  assert.equal(upgradeCost(FORGE_CAP - 1), 106);
+  assert.deepEqual(upgradeCost(11), { gold: 106, essence: 0 });
+  assert.deepEqual(upgradeCost(FORGE_CAP - 1), { gold: 1730, essence: 36 });
   assert.equal(updateLoadout(save, 'glyph', 'piercing_arrow:echo'), false);
   save.bossClaims.push(10);
   assert.ok(updateLoadout(save, 'glyph', 'piercing_arrow:echo'));
@@ -95,8 +96,7 @@ test('iki oyuncu ortak hasarı görür, sığınak ve kişisel boss ödülü bir
   boss.runPattern('summon', game);
   const adds = game.units.filter(u => u.encounterAdd);
   Combat.damage(game, player, boss, boss.maxHp * 20, { noCrit: true });
-  assert.equal(game.level.portal.active, false);
-  for (const add of adds) Combat.damage(game, player, add, add.maxHp * 20, { noCrit: true });
+  assert.ok(adds.length && adds.every(add => !add.alive));
   assert.equal(game.level.portal.active, true);
   room.tick(1 / 30, true);
   assert.equal(first.save.lastHub, 5);

@@ -67,7 +67,16 @@ const tick = setInterval(() => {
     frameBudget += 12;
     const publish = frameBudget >= 30 && i === count - 1;
     if (publish) frameBudget %= 30;
-    for (const [name, battle] of battles) if (!battle.tick(step, publish)) battles.delete(name);
+    for (const [name, battle] of battles) {
+      try {
+        if (!battle.tick(step, publish)) battles.delete(name);
+      } catch (error) {
+        if (!battle.lastError || now - battle.lastError >= 2000) {
+          console.error('Ortak savaş karesi', name, error);
+          battle.lastError = now;
+        }
+      }
+    }
   }
 }, 1000 / 30);
 tick.unref();

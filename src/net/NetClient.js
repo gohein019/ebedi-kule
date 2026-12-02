@@ -130,8 +130,12 @@ export class NetClient {
       if (g.adventureModal.isOpen && message.save) g.adventureModal.render();
     }
     const actor = message.player;
-    const { stunned, x, z, ...playerView } = actor;
-    Object.assign(p, playerView);
+    const { x, z, stunned } = actor;
+    for (const key of ['hp', 'maxHp', 'mp', 'maxMp', 'alive', 'facing', 'moving', 'walkPhase',
+      'attackAnim', 'flash', 'casting', 'shield', 'cds']) p[key] = actor[key];
+    // Ağ kimliği ve görsel durum yerel Entity metotlarından ayrı kalır.
+    this.actorId = actor.id;
+    p.netBuffs = actor.buffs || [];
     const error = Math.hypot(x - p.x, z - p.z);
     if (!this.authority || error > 2.25 || actor.dashActive) { p.x = x; p.z = z; }
     this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, reach: actor.attackReach ?? p.basic.range, ack: actor.ack };
@@ -149,7 +153,7 @@ export class NetClient {
     g.units = [p, ...next.values()];
     g.boss = g.units.find(u => u.isBoss) || null;
     const previousCompanion = g.companion;
-    g.companion = g.units.find(u => u.isCompanion && u.owner === p.id) || null;
+    g.companion = g.units.find(u => u.isCompanion && u.owner === this.actorId) || null;
     if (!g.companion && previousCompanion) g.companion = { ...previousCompanion, alive: false };
     const actorIds = new Set(message.actors.map(actor => actor.id));
     for (const id of this.peers.keys()) if (!actorIds.has(id)) this.peers.delete(id);

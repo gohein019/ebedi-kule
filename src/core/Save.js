@@ -9,7 +9,7 @@ const makeId = () => globalThis.crypto?.randomUUID?.() || `kule-${Date.now()}-${
 
 export function newSave(name) {
   return migrateSave({
-    version: 3, name, level: 1, classId: 'novice', floor: 1, maxFloor: 1,
+    version: 4, name, level: 1, classId: 'novice', floor: 1, maxFloor: 1,
     potions: { hp: 3, mp: 2 }, createdAt: Date.now(),
   });
 }
@@ -43,7 +43,7 @@ export function migrateSave(raw) {
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
   return {
-    version: 3, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
+    version: 4, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
     level: Math.min(99, Math.max(1, integer(s.level, 1))), xp: integer(s.xp),
     classId: CLASSES[s.classId]?.id || 'novice', floor, maxFloor: Math.max(floor, integer(s.maxFloor, 1)), lastHub,
     gold: integer(s.gold), weaponLv: integer(s.weaponLv), armorLv: integer(s.armorLv),

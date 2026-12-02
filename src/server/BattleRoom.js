@@ -141,6 +141,7 @@ export class BattleRoom {
       return;
     }
     if (victim.team !== 'enemy') return;
+    if (victim.isBoss) for (const unit of game.units) if (unit.encounterAdd) unit.alive = false;
     if (victim.def_?.tactic === 'spore') victim.spore(game);
     const owner = source?.owner || source;
     for (const player of this.players.values()) {

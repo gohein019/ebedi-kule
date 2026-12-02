@@ -38,6 +38,7 @@ export class HUD {
       this.game.camera.locked = !this.game.camera.locked;
       this.toast(this.game.camera.locked ? 'Kamera kilitlendi [Y]' : 'Serbest kamera [Y]');
     };
+    document.getElementById('btn-dev-toggle').classList.toggle('hidden', !this.game.devMode);
     document.getElementById('btn-dev-toggle').onclick = () => this.devPanel.classList.toggle('hidden');
     document.getElementById('pot-hp').onclick = () => this.game.player.usePotion(this.game, 'hp');
     document.getElementById('pot-mp').onclick = () => this.game.player.usePotion(this.game, 'mp');
@@ -54,6 +55,7 @@ export class HUD {
     });
 
     // Prototip hızlı test butonları
+    if (!this.game.devMode) return;
     const dev = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
     dev('dev-lv5', () => this.game.cheatGainLevels(5));
     dev('dev-gold', () => { this.game.save.gold += 500; this.game.persist(); this.toast('+500 Altın'); });
