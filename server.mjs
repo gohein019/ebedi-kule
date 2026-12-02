@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BattleRoom } from './src/server/BattleRoom.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -26,24 +27,39 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
+const PUBLIC_FILES = new Set(['index.html', 'styles.css']);
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const rel = urlPath === '/' ? '/index.html' : urlPath;
-  const filePath = path.normalize(path.join(ROOT, rel));
-  if (!filePath.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+  let urlPath;
+  try { urlPath = decodeURIComponent((req.url || '/').split('?')[0]); }
+  catch { res.writeHead(400); res.end('Bad request'); return; }
+  const rel = urlPath === '/' ? 'index.html' : urlPath.slice(1);
+  const filePath = path.resolve(ROOT, rel);
+  const allowed = path.relative(ROOT, filePath).replaceAll(path.sep, '/');
+  if (!PUBLIC_FILES.has(allowed) && !/^(?:assets|src)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(allowed)) {
+    res.writeHead(404);
+    res.end('Not found');
+    return;
+  }
   fs.readFile(filePath, (err, buf) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
     const ext = path.extname(filePath).toLowerCase();
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' };
-    if (ext === '.zip') headers['Content-Disposition'] = `attachment; filename="${path.basename(filePath)}"`;
     res.writeHead(200, headers);
     res.end(buf);
   });
 });
 
 // ── Minimal RFC 6455 WebSocket ──────────────────────────────
+const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 let NEXT_ID = 1;
 const clients = new Map(); // id -> { socket, room, state }
+const battles = new Map();
+let steps = 0;
+const tick = setInterval(() => {
+  const publish = ++steps % 3 === 0;
+  for (const [name, battle] of battles) if (!battle.tick(1 / 30, publish)) battles.delete(name);
+}, 1000 / 30);
+tick.unref();
 
 function wsSend(sock, obj) {
   if (sock.destroyed) return;
@@ -52,7 +68,9 @@ function wsSend(sock, obj) {
   let head;
   if (len < 126) { head = Buffer.from([0x81, len]); }
   else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 126; head.writeUInt16BE(len, 2); }
-  else { return; }
+  else if (len <= MAX_FRAME_BYTES) {
+    head = Buffer.alloc(10); head[0] = 0x81; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2);
+  } else { return; }
   sock.write(Buffer.concat([head, payload]));
 }
 
@@ -90,7 +108,13 @@ server.on('upgrade', (req, socket) => {
       let len = buf[1] & 0x7f;
       let offset = 2;
       if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); offset = 4; }
-      else if (len === 127) { socket.destroy(); return; }
+      else if (len === 127) {
+        if (buf.length < 10) return;
+        const size = buf.readBigUInt64BE(2);
+        if (size > BigInt(MAX_FRAME_BYTES)) { socket.destroy(); return; }
+        len = Number(size);
+        offset = 10;
+      }
       const maskLen = masked ? 4 : 0;
       if (buf.length < offset + maskLen + len) return;
       const data = Buffer.from(buf.subarray(offset + maskLen, offset + maskLen + len));
@@ -111,7 +135,7 @@ server.on('upgrade', (req, socket) => {
     if (!clients.has(id)) return;
     const prev = client.room;
     clients.delete(id);
-    if (prev) broadcastRoom(prev, { t: 'left', id });
+    if (prev) { battles.get(prev)?.leave(id); broadcastRoom(prev, { t: 'left', id }); }
   };
   socket.on('close', cleanup);
   socket.on('error', cleanup);
@@ -120,9 +144,32 @@ server.on('upgrade', (req, socket) => {
 function onClientMessage(c, m) {
   switch (m.t) {
     case 'join': {
-      if (c.room && c.room !== m.room) broadcastRoom(c.room, { t: 'left', id: c.id }, c.id);
-      c.room = String(m.room || '').slice(0, 32);
+      const room = typeof m.room === 'string' ? m.room : '';
+      const match = /^(?:party:([A-Z0-9]{1,12}):)?(floor|hub):([0-9]{1,4})$/.exec(room);
+      const floor = match ? Number(match[3]) : 0;
+      if (!match || floor < 1 || !match[1] && (match[2] === 'floor' ? floor < 41 : floor < 40)) return;
+      if (c.room && c.room !== room) {
+        battles.get(c.room)?.leave(c.id);
+        broadcastRoom(c.room, { t: 'left', id: c.id }, c.id);
+      }
+      c.room = room;
       c.state = m.state || null;
+      if (match[2] === 'floor') {
+        if (typeof m.resumeKey !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(m.resumeKey) || !m.save) return;
+        let battle = battles.get(room);
+        if (!battle) {
+          if (battles.size >= 128) {
+            wsSend(c.socket, { t: 'battleToast', room, text: 'Sunucu dolu. Biraz sonra tekrar dene.' });
+            return;
+          }
+          battle = new BattleRoom(room, floor);
+          battles.set(room, battle);
+        }
+        if (!battle.join(c.id, m.resumeKey, m.save, (payload) => wsSend(c.socket, payload))) {
+          wsSend(c.socket, { t: 'battleToast', room, text: 'Bu karşılaşmaya katılamadın. Parti dolu veya başka sekmede açık.' });
+        }
+        break;
+      }
       const list = [];
       for (const [id, other] of clients) {
         if (other.room === c.room && id !== c.id && other.state) list.push({ id, state: other.state });
@@ -137,12 +184,19 @@ function onClientMessage(c, m) {
       if (prev) broadcastRoom(prev, { t: 'left', id: c.id }, c.id);
       break;
     }
+    case 'battleCommand': {
+      const now = Date.now();
+      if (!c.commandWindow || now - c.commandWindow > 1000) { c.commandWindow = now; c.commands = 0; }
+      if (++c.commands <= 35 && c.room === m.room) battles.get(c.room)?.command(c.id, m);
+      break;
+    }
     case 'state':
+      if (battles.has(c.room)) break;
       c.state = m.state;
       if (c.room) broadcastRoom(c.room, { t: 'state', id: c.id, state: c.state }, c.id);
       break;
     case 'fx':
-      if (c.room) broadcastRoom(c.room, { t: 'fx', id: c.id, x: m.x, z: m.z, r: m.r, color: m.color }, c.id);
+      if (c.room && !battles.has(c.room)) broadcastRoom(c.room, { t: 'fx', id: c.id, x: m.x, z: m.z, r: m.r, color: m.color }, c.id);
       break;
     case 'chat':
       if (c.room && typeof m.text === 'string') {
