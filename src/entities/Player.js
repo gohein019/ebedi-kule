@@ -1,7 +1,7 @@
 // Oyuncu karakteri: MOBA kontrolü (sağ tık yürü/saldır), QWER yetenekler.
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
-import { CLASSES } from '../data/classes.js';
+import { activeClassSkill, CLASSES } from '../data/classes.js';
 import { effectiveSkill, equipped, gearLook } from '../systems/Adventure.js';
 import { ATTRIBUTES } from '../data/adventure.js';
 import { CLASS_LOOKS } from './Models.js';
@@ -44,7 +44,7 @@ export class Player extends Entity {
     this.basic = this.cls.basic;
   }
 
-  skillIn(slot) { return this.cls.skills[slot] || null; }
+  skillIn(slot) { return activeClassSkill(this.save, slot); }
 
   attackRange() { return this.basic.range + this.mod('rangeAdd'); }
 
