@@ -7,6 +7,7 @@
 //  NPC maceracı da dolaşır (gerçek oyuncular geldikçe kenara çekilir).
 // ─────────────────────────────────────────────────────────────
 import { CLASSES } from '../data/classes.js';
+import { Projectile } from '../entities/Projectile.js';
 import { CLASS_LOOKS } from '../entities/Models.js';
 import { lerp, rand, pick } from '../core/math.js';
 
@@ -28,18 +29,33 @@ export class NetClient {
     this.peers = new Map(); // id -> remote entity
     this.bots = [];
     this.sendTimer = 0;
+    this.battle = false;
+    this.battleReady = false;
+    this.party = '';
+    this.serverSeq = -1;
+    this.reconnect = 0;
+    try { this.resumeKey = sessionStorage.getItem('kule_room_session'); } catch { /* oturum depolaması yok */ }
+    if (!this.resumeKey) {
+      this.resumeKey = globalThis.crypto?.randomUUID?.() || `session-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      try { sessionStorage.setItem('kule_room_session', this.resumeKey); } catch { /* oturum depolaması yok */ }
+    }
   }
 
-  join(room) {
+  join(room, battle = false) {
     this.room = room;
+    this.battle = battle;
+    this.battleReady = false;
+    this.serverSeq = -1;
     this.peers.clear();
     this.setupBots(room);
     if (!this.ws || this.ws.readyState > 1) this.connect();
-    else if (this.connected) this.send({ t: 'join', room, state: this.snapshot() });
+    else if (this.connected) this.sendJoin();
   }
 
   leave() {
     this.room = null;
+    this.battle = false;
+    this.battleReady = false;
     this.peers.clear();
     this.bots.length = 0;
     if (this.connected) this.send({ t: 'leave' });
@@ -52,14 +68,63 @@ export class NetClient {
       this.ws = ws;
       ws.onopen = () => {
         this.connected = true;
-        if (this.room) this.send({ t: 'join', room: this.room, state: this.snapshot() });
+        this.serverSeq = -1;
+        if (this.room) this.sendJoin();
       };
       ws.onmessage = (ev) => {
         try { this.onMessage(JSON.parse(ev.data)); } catch { /* yok say */ }
       };
-      ws.onclose = () => { this.connected = false; };
+      ws.onclose = () => { this.connected = false; this.battleReady = false; this.reconnect = 1.2; };
       ws.onerror = () => { this.connected = false; };
     } catch { this.connected = false; }
+  }
+
+  sendJoin() {
+    this.send({ t: 'join', room: this.room,
+      ...(this.battle ? { resumeKey: this.resumeKey, save: this.game.save } : { state: this.snapshot() }),
+    });
+  }
+
+  command(action, data = {}) {
+    if (!this.battleReady) return;
+    this.send({ t: 'battleCommand', room: this.room, action, ...data });
+  }
+
+  applyBattleState(message) {
+    if (message.seq <= this.serverSeq) return;
+    this.serverSeq = message.seq;
+    const g = this.game, p = g.player;
+    this.battleReady = true;
+    if (message.save) {
+      g.save = p.save = message.save;
+      p.refreshStats();
+      g.hud.rebuildSkillBar();
+      g.persist();
+      if (g.adventureModal.isOpen) g.adventureModal.render();
+    }
+    const actor = message.player;
+    const { stunned, ...playerView } = actor;
+    Object.assign(p, playerView);
+    const previousUnits = new Map(g.units.filter(unit => unit !== p).map(unit => [unit.id, unit]));
+    g.units = [p, ...message.units.map(state => {
+      const old = previousUnits.get(state.id);
+      const u = { ...state, tx: state.x, tz: state.z, stunned: () => state.stunned };
+      if (old) { u.x = old.x; u.z = old.z; }
+      return u;
+    })];
+    g.boss = g.units.find(u => u.isBoss) || null;
+    const previousCompanion = g.companion;
+    g.companion = g.units.find(u => u.isCompanion && u.owner === p.id) || null;
+    if (!g.companion && previousCompanion) g.companion = { ...previousCompanion, alive: false };
+    const actorIds = new Set(message.actors.map(actor => actor.id));
+    for (const id of this.peers.keys()) if (!actorIds.has(id)) this.peers.delete(id);
+    for (const peer of message.actors) this.upsertPeer(peer.id, peer.state);
+    g.projectiles = message.projectiles.map(state => Object.assign(Object.create(Projectile.prototype), state));
+    Object.assign(g.fx, { zones: message.zones, lines: message.lines, rings: message.rings, slashes: message.slashes });
+    g.level.portal.active = message.portal;
+    g.floorEvent = message.event;
+    g.floorGoal = message.goal;
+    g.loot = message.drops;
   }
 
   send(obj) {
@@ -76,8 +141,18 @@ export class NetClient {
   }
 
   onMessage(m) {
+    if (m.room && m.room !== this.room) return;
     switch (m.t) {
       case 'welcome': this.myId = m.id; break;
+      case 'battleState': if (this.battle) this.applyBattleState(m); break;
+      case 'battleToast': this.game.hud.toast(m.text); break;
+      case 'castAccepted': this.game.hud.flashSlot(m.slot); break;
+      case 'battleTransfer': {
+        this.game.save = this.game.player.save = m.save;
+        if (m.hub) this.game.enterHub(m.hub);
+        else this.game.enterFloor(m.floor);
+        break;
+      }
       case 'peers':
         this.peers.clear();
         for (const p of m.list) if (p.id !== this.myId) this.upsertPeer(p.id, p.state);
@@ -110,12 +185,13 @@ export class NetClient {
     if (!p) {
       p = { id, x: s.x, z: s.z, tx: s.x, tz: s.z, facing: s.facing || 0, walkPhase: 0, attackAnim: 0, shape: 'humanoid', scale: 1 };
       this.peers.set(id, p);
-      this.game.hud.addChat('Sistem', `${s.name} lobiye katıldı.`, 'sys');
+      this.game.hud.addChat('Sistem', `${s.name} katıldı.`, 'sys');
     }
     p.name = s.name; p.level = s.level; p.classId = s.classId;
-    p.color = cls.color; p.look = CLASS_LOOKS[cls.id] || CLASS_LOOKS.novice;
+    p.color = cls.color; p.look = s.look || CLASS_LOOKS[cls.id] || CLASS_LOOKS.novice;
     p.tx = s.x; p.tz = s.z; p.facing = s.facing; p.moving = s.moving;
     p.hp = s.hp; p.maxHp = s.maxHp;
+    if (this.battle) { p.attackAnim = s.attackAnim; p.casting = s.casting; p.flash = s.flash; }
   }
 
   chat(text) {
@@ -139,6 +215,13 @@ export class NetClient {
     if (!room || !room.startsWith('hub:') || room === 'hub:0') return;
     const hubNum = parseInt(room.split(':')[1], 10);
     if (hubNum < 40) return;
+    if (this.battle) {
+      for (const u of this.game.units) {
+        if (u.tx === undefined) continue;
+        u.x = lerp(u.x, u.tx, Math.min(1, dt * 20));
+        u.z = lerp(u.z, u.tz, Math.min(1, dt * 20));
+      }
+    }
     const L = this.game.level;
     for (const bp of BOT_PROFILES) {
       const cls = CLASSES[bp.classId];
@@ -154,8 +237,12 @@ export class NetClient {
 
   update(dt) {
     if (!this.room) return;
+    if (!this.connected && (!this.ws || this.ws.readyState > 1)) {
+      this.reconnect -= dt;
+      if (this.reconnect <= 0) { this.reconnect = 1.5; this.connect(); }
+    }
     this.sendTimer -= dt;
-    if (this.sendTimer <= 0 && this.connected) {
+    if (this.sendTimer <= 0 && this.connected && !this.battle) {
       this.sendTimer = 0.08;
       this.send({ t: 'state', state: this.snapshot() });
     }
@@ -164,6 +251,13 @@ export class NetClient {
       p.z = lerp(p.z, p.tz, Math.min(1, dt * 12));
       if (p.moving) p.walkPhase += dt * 12;
       p.attackAnim = Math.max(0, p.attackAnim - dt * 3);
+    }
+    if (this.battle) {
+      for (const u of this.game.units) {
+        if (u.tx === undefined) continue;
+        u.x = lerp(u.x, u.tx, Math.min(1, dt * 20));
+        u.z = lerp(u.z, u.tz, Math.min(1, dt * 20));
+      }
     }
     const L = this.game.level;
     for (const b of this.bots) {
@@ -196,6 +290,6 @@ export class NetClient {
   }
 
   onlineCount() {
-    return 1 + this.peers.size + (this.room?.startsWith('hub:') ? this.visibleActors().filter((a) => a.isBot).length : 0);
+    return 1 + this.peers.size;
   }
 }
