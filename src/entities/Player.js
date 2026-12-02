@@ -2,7 +2,8 @@
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
 import { CLASSES } from '../data/classes.js';
-import { SKILLS } from '../data/skills.js';
+import { effectiveSkill, equipped, gearLook } from '../systems/Adventure.js';
+import { ATTRIBUTES } from '../data/adventure.js';
 import { CLASS_LOOKS } from './Models.js';
 import { computeStats } from '../systems/Progression.js';
 import { SkillSystem } from '../systems/SkillSystem.js';
@@ -36,7 +37,10 @@ export class Player extends Entity {
     this.hp = Math.max(1, Math.round(this.maxHp * hpPct));
     this.mp = this.maxMp * mpPct;
     this.color = this.cls.color;
-    this.look = CLASS_LOOKS[this.cls.id] || CLASS_LOOKS.novice;
+    this.weaponMemory = equipped(this.save, 'weapon');
+    this.armorMemory = equipped(this.save, 'armor');
+    this.charmMemory = equipped(this.save, 'charm');
+    this.look = gearLook(this.save, CLASS_LOOKS[this.cls.id] || CLASS_LOOKS.novice);
     this.basic = this.cls.basic;
   }
 
@@ -60,7 +64,7 @@ export class Player extends Entity {
   tryCast(game, slot, wx, wz) {
     const id = this.skillIn(slot);
     if (!id || !this.alive) return;
-    const s = SKILLS[id];
+    const s = effectiveSkill(this.save, id);
     if (this.cds[slot] > 0) { game.hud.toast('Yetenek hazır değil'); return; }
     if (this.mp < s.mana) { game.hud.toast('Yetersiz mana'); return; }
     if (this.stunned(game.time)) return;
@@ -68,15 +72,20 @@ export class Player extends Entity {
       this.mp -= s.mana;
       this.cds[slot] = s.cd;
       game.hud.flashSlot(slot);
+      return true;
     }
+    return false;
   }
 
   usePotion(game, kind) {
+    if (game.net?.battle) return game.net.command('potion', { kind });
+    if (!this.alive || !['hp', 'mp'].includes(kind)) return;
     const p = this.save.potions;
     if (!p[kind]) { game.hud.toast(kind === 'hp' ? 'Can iksirin kalmadı' : 'Mana iksirin kalmadı'); return; }
     p[kind]--;
     if (kind === 'hp') Combat.heal(game, this, this.maxHp * 0.45);
     else { this.mp = Math.min(this.maxMp, this.mp + this.maxMp * 0.5); game.fx.float(this.x, this.z, '+Mana', '#6ab8ff', 14); }
+    game.persist();
     game.fx.burst(this.x, this.z, kind === 'hp' ? 0xff6a6a : 0x6ab8ff, 12, { up: 4, grav: 0, speed: 1.5 });
   }
 
@@ -89,6 +98,7 @@ export class Player extends Entity {
     for (const k of SLOTS) this.cds[k] = Math.max(0, this.cds[k] - dt);
     this.hp = Math.min(this.maxHp, this.hp + this.hpRegen * dt * (game.inCombat ? 1 : 4));
     this.mp = Math.min(this.maxMp, this.mp + this.mpRegen * dt * (game.inCombat ? 1 : 3));
+    if (game.anyModalOpen()) { this.moving = false; return; }
 
     if (this.dash) { SkillSystem.updateDash(game, this, dt); return; }
     if (this.stunned(now)) { this.moving = false; return; }
@@ -128,7 +138,7 @@ export class Player extends Entity {
       game.projectiles.push(new Projectile({
         x: this.x, z: this.z, y: 1.1, angle: angleTo(this.x, this.z, t.x, t.z), speed: 22,
         range: this.attackRange() + 4, team: 'player', src: this, dmg: this.atk,
-        color: this.basic.projColor || 0xffffff, homing: t, radius: 0.3, size: 0.75,
+        color: ATTRIBUTES[this.weaponMemory?.attributes[0]]?.color || this.basic.projColor || 0xffffff, homing: t, radius: 0.3, size: 0.75,
       }));
     } else {
       Combat.damage(game, this, t, this.atk);
