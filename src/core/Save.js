@@ -1,6 +1,6 @@
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
 import { SKILLS } from '../data/skills.js';
-import { CLASSES } from '../data/classes.js';
+import { classSkillOptions, CLASS_SKILL_SLOTS, CLASSES } from '../data/classes.js';
 
 const KEY = 'kule_save_v1';
 const integer = (value, fallback = 0) => Number.isSafeInteger(value) && value >= 0 ? value : fallback;
@@ -9,7 +9,7 @@ const makeId = () => globalThis.crypto?.randomUUID?.() || `kule-${Date.now()}-${
 
 export function newSave(name) {
   return migrateSave({
-    version: 2, name, level: 1, classId: 'novice', floor: 1, maxFloor: 1,
+    version: 3, name, level: 1, classId: 'novice', floor: 1, maxFloor: 1,
     potions: { hp: 3, mp: 2 }, createdAt: Date.now(),
   });
 }
@@ -24,7 +24,9 @@ export function migrateSave(raw) {
     if (!item || item.owner !== characterId || !Object.hasOwn(MEMORIES, item.template) || !TIERS[item.tier] ||
       !Number.isSafeInteger(item.id) || item.id < 1 || ids.has(item.id)) continue;
     ids.add(item.id);
-    memories.push({ ...item, attributes: [...new Set(Array.isArray(item.attributes) ? item.attributes.filter(a => Object.hasOwn(ATTRIBUTES, a)) : [])].slice(0, 2) });
+    const attributes = [...new Set(Array.isArray(item.attributes) ? item.attributes.filter(a => Object.hasOwn(ATTRIBUTES, a)) : [])].slice(0, 3);
+    const attributeRanks = Object.fromEntries(attributes.map(key => [key, Math.max(1, Math.min(3, integer(item.attributeRanks?.[key], 1)))]));
+    memories.push({ ...item, attributes, ...(attributes.length && { attributeRanks }) });
   }
   const serial = memories.reduce((n, item) => Math.max(n, item.id), integer(s.memorySerial));
   const legacy = s.version === 1 && lastHub >= 5 && memories.length === 0;
@@ -41,7 +43,7 @@ export function migrateSave(raw) {
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
   return {
-    version: 2, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
+    version: 3, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
     level: Math.min(99, Math.max(1, integer(s.level, 1))), xp: integer(s.xp),
     classId: CLASSES[s.classId]?.id || 'novice', floor, maxFloor: Math.max(floor, integer(s.maxFloor, 1)), lastHub,
     gold: integer(s.gold), weaponLv: integer(s.weaponLv), armorLv: integer(s.armorLv),
@@ -49,8 +51,13 @@ export function migrateSave(raw) {
     createdAt: integer(s.createdAt, Date.now()), essence: integer(s.essence, s.version === 1 && lastHub >= 5 ? 8 : 0),
     memories, memorySerial: memories.reduce((n, item) => Math.max(n, item.id), integer(s.memorySerial)),
     gear, stones: Object.fromEntries(Object.keys(ATTRIBUTES).map(key => [key, integer(s.stones?.[key])])),
-    skillRanks: Object.fromEntries(Object.entries(records(s.skillRanks)).filter(([id, n]) => Object.hasOwn(SKILLS, id) && [1, 2, 3].includes(n))),
+    skillRanks: Object.fromEntries(Object.entries(records(s.skillRanks)).filter(([id, n]) => Object.hasOwn(SKILLS, id) && Number.isInteger(n) && n >= 1 && n <= 10)),
     skillGlyphs: Object.fromEntries(Object.entries(records(s.skillGlyphs)).filter(([id, glyph]) => Object.hasOwn(SKILLS, id) && Object.hasOwn(GLYPHS, glyph))),
+    skillLoadouts: Object.fromEntries(Object.entries(records(s.skillLoadouts))
+      .filter(([id]) => Object.hasOwn(CLASSES, id))
+      .map(([id, slots]) => [id, Object.fromEntries(CLASS_SKILL_SLOTS
+        .filter(slot => slots?.[slot] === null || classSkillOptions(id, slot).includes(slots?.[slot]))
+        .map(slot => [slot, slots[slot]]))])),
     bossClaims: Array.isArray(s.bossClaims) ? [...new Set(s.bossClaims.filter(f => Number.isInteger(f) && f > 0))] : [],
     eventClaims: Array.isArray(s.eventClaims) ? [...new Set(s.eventClaims.filter(f => Number.isInteger(f) && f > 0))] : [],
     starterClaimed, nerisGift: !!s.nerisGift,
