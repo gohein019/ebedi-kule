@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BALANCE } from './src/data/balance.js';
 import { BattleRoom } from './src/server/BattleRoom.js';
 import { writeBattleFrame } from './src/net/BattleWire.js';
 
@@ -220,6 +221,12 @@ function onClientMessage(c, m) {
         battles.get(c.room)?.leave(c.id);
         broadcastRoom(c.room, { t: 'left', id: c.id }, c.id);
       }
+      const prefix = match[1] && `party:${match[1]}:`;
+      if (prefix && [...clients.values()].filter(other => other !== c && other.room?.startsWith(prefix)).length >= BALANCE.party.limit) {
+        c.room = null;
+        wsSend(c.socket, { t: 'joinRejected', room, text: 'Partide üç oyuncu var. Başka bir parti kodu seçebilirsin.' });
+        return;
+      }
       c.room = room;
       c.state = m.state || null;
       if (match[2] === 'floor') {
@@ -236,7 +243,8 @@ function onClientMessage(c, m) {
         c.wire = m.wire === 1;
         c.catalog = new Map();
         if (!battle.join(c.id, m.resumeKey, m.save, (payload, save) => sendBattle(c, payload, save))) {
-          wsSend(c.socket, { t: 'battleToast', room, text: 'Bu karşılaşmaya katılamadın. Parti dolu veya başka sekmede açık.' });
+          c.room = null;
+          wsSend(c.socket, { t: 'joinRejected', room, text: 'Bu karşılaşmaya katılamadın. Parti dolu veya başka sekmede açık.' });
         }
         break;
       }

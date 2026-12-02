@@ -1,3 +1,4 @@
+import { BALANCE } from '../data/balance.js';
 import { MEMORIES, RANKS, TIER_COLORS, memoryReward } from '../data/adventure.js';
 import { angleTo, dist, seeded } from '../core/math.js';
 import { Combat } from '../systems/Combat.js';
@@ -82,7 +83,7 @@ export function awardKill(game, victim) {
   const first = victim.isBoss && !s.bossClaims.includes(game.floor);
   if (first) {
     s.bossClaims.push(game.floor);
-    s.essence += game.floor % 10 === 0 ? 9 : 6;
+    s.essence += (game.floor % 10 === 0 ? 9 : 6) + ((victim.bossTier || 1) - 1) * BALANCE.boss.essence;
   } else if (victim.rank === 'elite') {
     s.essence += 2;
   }

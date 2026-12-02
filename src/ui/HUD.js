@@ -3,6 +3,8 @@
 //  üst kat ve mod göstergesi, boss barı, mini harita, sohbet,
 //  meslek terfi uyarısı ve prototip test konsolu.
 // ─────────────────────────────────────────────────────────────
+import { BUFF_NAMES } from '../world/FloorRules.js';
+import { COMPANIONS } from '../data/adventure.js';
 import { masteryThreshold } from '../systems/Mastery.js';
 import { effectiveSkill } from '../systems/Adventure.js';
 import { availableAdvancements } from '../data/classes.js';
@@ -187,17 +189,23 @@ export class HUD {
     event.classList.toggle('hidden', !activeEvent);
     if (activeEvent) event.textContent = g.floorEvent.name + ' · yakında [F]';
     const party = document.getElementById('party-status');
-    party.classList.toggle('hidden', !g.companion);
-    if (g.companion) {
-      const u = g.companion;
-      party.textContent = u.alive ? `${u.name} · ${u.profile.role} · ${Math.ceil(u.hp)} / ${u.maxHp} Can` : `${u.name} düştü · sonraki katta geri döner`;
+    const allies = (g.companions || []);
+    const members = [s.name, ...[...g.net.peers.values()].map(p => p.name)];
+    for (const id of s.companions) {
+      const profile = COMPANIONS[id], unit = allies.find(u => u.name === profile.name);
+      const state = unit?.alive ? `${Math.ceil(unit.hp)}/${unit.maxHp} Can` : g.mode === 'hub' ? 'hazır' : 'yedek / dinleniyor';
+      members.push(`${profile.name} · ${state}`);
     }
+    party.classList.toggle('hidden', members.length < 2);
+    party.textContent = members.join('  ·  ');
+    if (g.mode === 'floor' && g.floorBuffs?.length) objEl.textContent += ' · ' + g.floorBuffs.map(id => BUFF_NAMES[id]).join(' / ');
+    if (g.floorChest && !s.chest.opened) objEl.textContent += ' · Kat sandığı [F]';
 
     // Boss barı
     const bossWrap = document.getElementById('boss-bar');
     if (g.boss && g.boss.alive && g.mode === 'floor') {
       bossWrap.classList.remove('hidden');
-      document.getElementById('boss-name').textContent = `${g.boss.name} — ${g.boss.title}`;
+      document.getElementById('boss-name').textContent = `T${g.boss.bossTier} · ${g.boss.name} — ${g.boss.title}${g.boss.bossTier >= 3 && g.boss.hp <= g.boss.maxHp * .25 ? " · Üçüncü faz" : ""}`;
       document.getElementById('boss-fill').style.width = `${(g.boss.hp / g.boss.maxHp) * 100}%`;
     } else bossWrap.classList.add('hidden');
 

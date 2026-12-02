@@ -44,6 +44,8 @@ export function migrateSave(raw) {
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
   const save = {
+    chest: { floor: integer(s.chest?.floor), misses: Math.min(5, integer(s.chest?.misses)), opened: !!s.chest?.opened,
+      found: !!s.chest?.found, claims: [...new Set((Array.isArray(s.chest?.claims) ? s.chest.claims : []).filter(n => Number.isSafeInteger(n) && n > 0))] },
     mastery: { stats: Object.fromEntries(Object.keys(STAT_LABELS).map(k => [k, integer(s.mastery?.stats?.[k])])),
       points: integer(s.mastery?.points), auto: s.mastery?.auto === true },
     version: 4, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
@@ -64,7 +66,7 @@ export function migrateSave(raw) {
     bossClaims: Array.isArray(s.bossClaims) ? [...new Set(s.bossClaims.filter(f => Number.isInteger(f) && f > 0))] : [],
     eventClaims: Array.isArray(s.eventClaims) ? [...new Set(s.eventClaims.filter(f => Number.isInteger(f) && f > 0))] : [],
     starterClaimed, nerisGift: !!s.nerisGift,
-    recruits, companion: recruits.includes(s.companion) ? s.companion : null,
+    recruits, companions: [...new Set((Array.isArray(s.companions) ? s.companions : [s.companion]).filter(id => recruits.includes(id)))].slice(0, 2),
   };
   settleMastery(save);
   return save;

@@ -1,6 +1,6 @@
 // Kompakt karelerde konumlar santimetre, süreler saniyenin yüzde biri olarak taşınır.
 const q = (n) => Math.round((n ?? 0) * 100);
-const options = ['name', 'team', 'shape', 'color', 'look', 'radius', 'scale', 'rank', 'mark', 'isBoss', 'isCompanion', 'profile', 'owner', 'title'];
+const options = ['name', 'team', 'shape', 'color', 'look', 'radius', 'scale', 'rank', 'mark', 'isBoss', 'isCompanion', 'profile', 'owner', 'title', 'bossTier'];
 
 function unitRow(u) {
   const flags = +u.alive | (+u.moving << 1) | (+u.aggro << 2) | (+u.stunned << 3);
@@ -36,7 +36,7 @@ export function writeBattleFrame(m, known) {
     p: m.projectiles.map(p => [q(p.x), q(p.z), q(p.y), p.color, q(p.size),
       p.trail.length ? q(p.trail[0].x) : null, p.trail.length ? q(p.trail[0].z) : null, p.id, q(p.vx), q(p.vz)]),
     fx: Object.entries(mapEffects).map(([key, fields]) => m[key].map(effect => encodeEffect(effect, fields))),
-    portal: m.portal, goal: m.goal, event: m.event, drops: m.drops,
+    portal: m.portal, goal: m.goal, event: m.event, ...(m.chest && { chest: m.chest }), drops: m.drops,
     ...(m.save && { save: m.save }), ...(m.progress && { progress: m.progress }),
   };
   return { frame, catalog };

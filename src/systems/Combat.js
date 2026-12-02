@@ -1,4 +1,5 @@
 // Hasar, iyileştirme ve durum efektleri — tek merkez.
+import { BALANCE } from '../data/balance.js';
 import { attributeRank } from './Adventure.js';
 import { angleTo, dist, hex } from '../core/math.js';
 
@@ -19,6 +20,7 @@ export const Combat = {
       return 0;
     }
     let amount = raw * (src ? src.mod('atkMult') : 1);
+    if (src?.floorBuffs?.includes('rage') && src.hp < src.maxHp * BALANCE.floorBuffs.lowHp) amount *= 1 + BALANCE.floorBuffs.rage;
     let crit = false;
     if (src && src.crit && !opts.noCrit && Math.random() < src.crit) { amount *= 1.8; crit = true; }
     const defense = tgt.def * (tgt.exposedUntil > now ? tgt.exposedFactor ?? 0.74 : 1);

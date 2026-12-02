@@ -3,6 +3,7 @@
 //  shape: mesh fabrikasında (world/Models.js) karşılığı olan şekil
 // ─────────────────────────────────────────────────────────────
 
+import { BALANCE } from './balance.js';
 export const ENEMIES = {
   // Tozlu Mahzenler
   slime:        { name: 'Balçık',         shape: 'blob',     color: 0x62d26f, scale: 0.8, hp: 32, atk: 5,  def: 0, spd: 3.2, range: 1.6, rate: 1.0, xp: 1.0, gold: 1 },
@@ -43,6 +44,8 @@ export const ENEMIES = {
  *  summon  : yardımcı çağırma
  *  charge  : oyuncuya doğru hücum
  */
+export const bossTier = floor => Math.min(BALANCE.boss.maxTier, Math.max(1, Math.ceil(floor / BALANCE.boss.tierSpan)));
+export const TIER_PATTERNS = ['relay', 'crownbreak', 'spiral', 'horizon'];
 export const BOSSES = {
   5:  { name: 'Grimgor', title: 'Goblin Kral',          shape: 'humanoid', color: 0x6b8e23, scale: 2.0, hp: 18, atk: 1.5, patterns: ['chain', 'summon', 'chain'], summon: 'goblin' },
   10: { name: 'Mort\'Vael', title: 'Kemik Lordu',       shape: 'skeleton', color: 0xd9d4c0, scale: 2.2, hp: 20, atk: 1.6, patterns: ['bells', 'barrage', 'summon', 'chain'], summon: 'skel_archer' },

@@ -130,12 +130,17 @@ export function buyStone(save, attribute) {
 export function recruit(save, id) {
   const companion = COMPANIONS[id];
   if (!companion || save.lastHub < companion.hub) return false;
+  if (save.companions.includes(id)) {
+    save.companions = save.companions.filter(member => member !== id);
+    return true;
+  }
+  if (save.companions.length >= BALANCE.party.limit - 1) return false;
   if (!save.recruits.includes(id)) {
     if (save.gold < companion.cost) return false;
     save.gold -= companion.cost;
     save.recruits.push(id);
   }
-  save.companion = save.companion === id ? null : id;
+  save.companions.push(id);
   return true;
 }
 

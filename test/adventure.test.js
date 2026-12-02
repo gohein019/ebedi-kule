@@ -55,10 +55,10 @@ test('yoldaş kadrosuna tekrar alırken ikinci kez altın alınmaz', () => {
   save.lastHub = 5;
   save.gold = 100;
   assert.ok(recruit(save, 'teyra'));
-  assert.equal(save.companion, 'teyra');
+  assert.deepEqual(save.companions, ['teyra']);
   assert.equal(save.gold, 65);
   assert.ok(recruit(save, 'teyra'));
-  assert.equal(save.companion, null);
+  assert.deepEqual(save.companions, []);
   assert.ok(recruit(save, 'teyra'));
   assert.equal(save.gold, 65);
 });

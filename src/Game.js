@@ -6,6 +6,8 @@
 //    • Sv.10 / Sv.25: Meslek Ağacı terfileri
 //    • 40. Kat Bossu sonrası: Herkese Açık Gök Meydanı Lobisi + 41+ Çok Oyunculu
 // ─────────────────────────────────────────────────────────────
+import { chestSpot, deathBurst, floorBuffs, openChest, prepareEnemy, visitChest } from './world/FloorRules.js';
+import { BALANCE } from './data/balance.js';
 import { Renderer } from './core/Renderer.js';
 import { Camera } from './core/Camera.js';
 import { Input } from './core/Input.js';
@@ -238,7 +240,10 @@ export class Game {
     this.pendingNpc = null;
     if (this.player) this.player.netBuffs = null;
     this.loot = [];
-    this.companion = null;
+    this.companions = [];
+    this.floorChest = null;
+    this.floorBuffs = [];
+    this.partySize = 1;
     this.floorEvent = null;
     this.floorGoal = 'clear';
     this.portalCooldown = 1.2;
@@ -249,6 +254,7 @@ export class Game {
     this.mode = 'floor';
     this.renderer.setLow(!!(this.net.party || isMultiplayerFloor(floor)));
     this.floor = floor;
+    this.floorBuffs = floorBuffs(floor);
     this.save.floor = floor;
     this.save.maxFloor = Math.max(this.save.maxFloor, floor);
     this.persist();
@@ -274,8 +280,13 @@ export class Game {
   populateFloor() {
     const floor = this.floor, p = this.player;
     const cfg = this.level.cfg;
+    this.floorBuffs = floorBuffs(floor);
+    this.partySize = 1 + (p ? this.save.companions.length : 0);
+    if (p && visitChest(this.save, floor)) this.floorChest = chestSpot(this.level);
+    if (p) this.persist();
     if (cfg.boss) {
       this.boss = new Boss(cfg.boss, { ...this.level.bossSpawn, statScale: cfg.scale, floor });
+      prepareEnemy(this.boss, this.floorBuffs, this.partySize);
       this.units.push(this.boss);
       const category = isMainBossFloor(floor) ? 'ANA BOSS' : 'MİNİBOSS';
       const hint = floor === 5 ? 'Zinciri bir sütuna yönelt.'
@@ -290,10 +301,9 @@ export class Game {
       this.hud.banner(floorTitle(floor), isMultiplayerFloor(floor) ? 'mp' : 'normal',
         floor === 1 ? 'İlk Hafızan bir düşmandan düşecek. Işığın üzerinden geç ve I ile kuşan.' : cfg.biome.name);
     }
-    const profile = COMPANIONS[this.save.companion];
-    if (profile) {
-      this.companion = new Companion(profile, p, p.x - 1.4, p.z - 0.6);
-      this.units.push(this.companion);
+    if (p) {
+      this.companions = this.save.companions.map((id,i) => new Companion(COMPANIONS[id], p, p.x + (i ? 1.4 : -1.4), p.z - .6));
+      this.units.push(...this.companions);
     }
 
   }
@@ -303,6 +313,7 @@ export class Game {
     this.mode = 'hub';
     this.renderer.setLow(!!(this.net.party || hubIsPublic(hubFloor)));
     this.hubFloor = hubFloor;
+    this.save.chest.floor = 0;
     this.save.lastHub = Math.max(this.save.lastHub, hubFloor);
     this.save.floor = hubFloor + 1;
     this.persist();
@@ -346,6 +357,7 @@ export class Game {
   spawnUnit(enemyId, x, z, opts = {}) {
     const scale = this.level?.cfg?.scale || { hp: 1, atk: 1 };
     const u = new Unit(enemyId, { x, z, statScale: scale, floor: this.floor, ...opts });
+    prepareEnemy(u, this.floorBuffs || [], this.partySize || 1);
     this.level.resolve(u);
     this.units.push(u);
     return u;
@@ -366,10 +378,11 @@ export class Game {
     }
 
     if (victim.team === 'enemy') {
+      if (!this.sharedRewards) deathBurst(this, victim);
       if (victim.isBoss) for (const unit of this.units) if (unit.encounterAdd) unit.alive = false;
       this.fx.burst(victim.x, victim.z, victim.color || 0xffffff, victim.isBoss ? 45 : 16, { speed: victim.isBoss ? 8 : 4, life: 0.7 });
       const sc = this.level.cfg?.scale || { xp: 8, gold: 3 };
-      const reward = victim.encounterAdd ? 0 : RANKS[victim.rank]?.reward || 1;
+      const reward = victim.encounterAdd ? 0 : victim.isBoss ? 1 + ((victim.bossTier || 1) - 1) * BALANCE.boss.reward : RANKS[victim.rank]?.reward || 1;
       const xpGain = Math.round(sc.xp * (victim.xpValue ?? 1) * reward);
       const goldGain = Math.round(sc.gold * (victim.goldValue ?? 1) * reward * rand(0.85, 1.15));
       this.save.gold += goldGain;
@@ -499,6 +512,9 @@ export class Game {
   }
 
   tryInteract() {
+    if (this.floorChest && !this.save.chest.opened && dist(this.player.x, this.player.z, this.floorChest.x, this.floorChest.z) < 3) {
+      return this.net.battle ? this.net.command('chest') : openChest(this);
+    }
     if (this.net.battle && this.floorEvent && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) return this.net.command('interact');
     if (activateEvent(this)) return;
     if (this.mode === 'hub') {
@@ -599,6 +615,7 @@ export class Game {
     // Etkileşim ipucu
     const nearNpc = this.mode === 'hub' ? this.nearestNpc(3.2) : null;
     if (nearNpc) this.hud.setPrompt(`[F] veya Tıkla — ${nearNpc.name} (${nearNpc.role})`);
+    else if (this.floorChest && !this.save.chest.opened && dist(this.player.x, this.player.z, this.floorChest.x, this.floorChest.z) < 3) this.hud.setPrompt('[F] Kat sandığını aç');
     else if (this.floorEvent && !this.floorEvent.used && !this.save.eventClaims.includes(this.floor) && !pt.active && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) this.hud.setPrompt(`[F] · ${this.floorEvent.name} · ${this.floorEvent.note}`);
     else if (pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 3.4) this.hud.setPrompt(`Geçide yürü — ${pt.label}`);
     else this.hud.setPrompt('');
@@ -683,6 +700,15 @@ export class Game {
 
     // Işık üstü efektler, isimlikler ve hasar sayıları
     drawExpedition(this, R);
+    const chest = this.floorChest;
+    if (chest && !this.save.chest.opened) {
+      const sp = R.toScreen(chest.x, chest.z), k = Math.max(1, Math.round(R.S / 16));
+      c.fillStyle = '#281b20'; c.fillRect(sp.x - 7*k, sp.y-8*k, 14*k, 8*k);
+      c.fillStyle = '#925c35'; c.fillRect(sp.x - 6*k, sp.y-7*k, 12*k, 6*k);
+      c.fillStyle = '#efc583'; c.fillRect(sp.x - 6*k, sp.y-5*k, 12*k, k);
+      c.fillRect(sp.x-k, sp.y-5*k, 2*k, 3*k);
+      R.text('Kat sandığı · F', chest.x, chest.z, 1.35, { color: '#ffdc9a', size: 12 });
+    }
     this.fx.drawAir(R);
     this.drawNameplates(R);
     this.fx.drawTexts(R);

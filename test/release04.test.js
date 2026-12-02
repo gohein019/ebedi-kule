@@ -75,3 +75,37 @@ test('üç ekipman yuvasında İvme çalışır ve toplam bekleme indirimi %40 i
   s.skillGlyphs.silver_cross='surge';
   assert.equal(effectiveSkill(s,'silver_cross').cd,original*.6);
 });
+
+import { floorBuffs, visitChest } from '../src/world/FloorRules.js';
+import { bossTier } from '../src/data/enemies.js';
+test('sandık altıncı katta garanti, iki kişiye ayrı ve tekrarda azalan ödül verir', () => {
+  const a=newSave('A'), b=newSave('B');
+  for(let i=1;i<=5;i++) assert.equal(visitChest(a,i,.99),false);
+  const room=new BattleRoom('party:SANDIK:floor:6',6); room.chestRoll=.99;
+  room.join('a','aaaaaaaaaaaaaaaa',a,()=>{});room.join('b','bbbbbbbbbbbbbbbb',b,()=>{});
+  for(const [key,r] of room.players){
+    Object.assign(r.player,room.chestPoint);
+    room.command(r.id,{action:'chest'});room.command(r.id,{action:'chest'});
+    assert.deepEqual(r.player.save.chest.claims,[6]);assert.equal(r.player.save.gold,24);
+    assert.equal(r.player.save.essence,4);
+  }
+  const repeat=room.players.get('aaaaaaaaaaaaaaaa').player.save;
+  visitChest(repeat,7,.95);visitChest(repeat,6,0);room.command('a',{action:'chest'});
+  assert.equal(repeat.gold,30);assert.equal(repeat.essence,5);
+});
+test('gerçek oyuncular üç koltukta önce gelir, ayrıldığında yoldaşlar döner ve düşman can oranı korunur', () => {
+  const a=migrateSave({ ...newSave('A'),companions:undefined,companion:'teyra',recruits:['teyra','silen'] });
+  assert.deepEqual(a.companions,['teyra']); a.companions.push('silen');
+  const r=new BattleRoom('party:UC:floor:25',25), g=r.game;
+  g.boss.hp*=.4; const base=g.boss.maxHp;
+  for(let i=0;i<3;i++){
+    assert.ok(r.join(String(i),'key'+i,i ? newSave('B') : a,()=>{}));
+    assert.equal(g.units.filter(u=>u.isCompanion).length,2-i);
+    assert.equal(g.partySize,3); assert.ok(Math.abs(g.boss.hp/g.boss.maxHp-.4)<.000001);
+  }
+  assert.ok(g.boss.maxHp>base);assert.equal(r.join('3','key3',newSave('D'),()=>{}),false);
+  r.leave('1'); assert.equal(g.units.filter(u=>u.isCompanion).length,1);
+  g.boss.hp=g.boss.maxHp*.24;g.boss.update(.02,g);assert.ok(g.boss.thirdPhase);assert.ok(g.fx.zones.length);
+  assert.deepEqual([5,15,25,35,45].map(bossTier),[1,2,3,4,5]);
+  assert.deepEqual([5,6,20,40].map(f=>floorBuffs(f).length),[0,1,2,3]);
+});

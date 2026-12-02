@@ -193,13 +193,13 @@ export class AdventureModal {
   }
 
   party(s) {
-    return '<p>Bir yoldaşı sığınakta kadrona al. Katlarda seçtiğin bir yoldaş sana eşlik eder.</p>' +
+    return '<p>İki yoldaş seçebilirsin. Partide toplam üç yer vardır. Arkadaşın geldiğinde boş yer kadar yoldaş savaşır.</p>' +
       Object.entries(COMPANIONS).map(([id, member]) => {
         const hired = s.recruits.includes(id);
-        const active = s.companion === id;
+        const active = s.companions.includes(id);
         return block(`${member.name} · ${member.role}`, member.note,
           action(active ? 'Partiden Çıkar' : hired ? 'Partiye Al' : `Kat · ${member.cost} altın`, 'recruit', id,
-            this.game.mode !== 'hub' || s.lastHub < member.hub || !hired && s.gold < member.cost));
+            this.game.mode !== 'hub' || !active && s.companions.length >= 2 || s.lastHub < member.hub || !hired && s.gold < member.cost));
       }).join('');
   }
 

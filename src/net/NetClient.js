@@ -152,9 +152,8 @@ export class NetClient {
     this.units = next;
     g.units = [p, ...next.values()];
     g.boss = g.units.find(u => u.isBoss) || null;
-    const previousCompanion = g.companion;
-    g.companion = g.units.find(u => u.isCompanion && u.owner === this.actorId) || null;
-    if (!g.companion && previousCompanion) g.companion = { ...previousCompanion, alive: false };
+    g.companions = g.units.filter(u => u.isCompanion && u.owner === this.actorId);
+    g.floorChest = message.chest || null;
     const actorIds = new Set(message.actors.map(actor => actor.id));
     for (const id of this.peers.keys()) if (!actorIds.has(id)) this.peers.delete(id);
     for (const peer of message.actors) this.upsertPeer(peer.id, peer.state);
@@ -233,6 +232,14 @@ export class NetClient {
       }
       case 'battleFrame': if (this.battle && m.seq > this.serverSeq) this.applyBattleState(readBattleFrame(m, this.definitions)); break;
       case 'battleState': if (this.battle) this.applyBattleState(m); break;
+      case 'joinRejected':
+        this.leave();
+        this.game.mode = 'title';
+        this.game.hud.show(false);
+        this.game.setupTitleScreen();
+        document.getElementById('title-screen').classList.remove('hidden');
+        document.getElementById('save-status').textContent = m.text;
+        break;
       case 'battleToast': this.game.hud.toast(m.text); break;
       case 'castAccepted': this.game.hud.flashSlot(m.slot); break;
       case 'battleTransfer': {

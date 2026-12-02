@@ -1,3 +1,5 @@
+import { BALANCE } from '../data/balance.js';
+import { chestSpot, deathBurst, openChest, scaleEnemy, visitChest } from '../world/FloorRules.js';
 import { Game } from '../Game.js';
 import { Level } from '../world/Level.js';
 import { Player, SLOTS } from '../entities/Player.js';
@@ -11,14 +13,14 @@ import { dist } from '../core/math.js';
 
 const noop = () => {};
 const HANG_TIME = 65_000;
-const PARTY_LIMIT = 4;
+const PARTY_LIMIT = BALANCE.party.limit;
 const cap = (value, max) => Math.max(1, Math.min(value, max));
 
 const unitView = (u) => ({
   id: u.id, x: u.x, z: u.z, hp: u.hp, maxHp: u.maxHp, alive: u.alive,
   team: u.team, name: u.name, shape: u.shape, color: u.color, look: u.look,
   radius: u.radius, scale: u.scale, facing: u.facing, moving: u.moving, walkPhase: u.walkPhase,
-  attackAnim: u.attackAnim, flash: u.flash, rank: u.rank, mark: u.mark, isBoss: u.isBoss,
+  attackAnim: u.attackAnim, flash: u.flash, rank: u.rank, mark: u.mark, isBoss: u.isBoss, bossTier: u.bossTier,
   isCompanion: !!u.isCompanion, profile: u.isCompanion ? u.profile : undefined,
   owner: u.owner?.id, title: u.title, aggro: u.aggro, stunned: u.stunned(u._worldTime),
   buffs: u.buffs?.map(({ color }) => ({ color })),
@@ -55,10 +57,13 @@ export class BattleRoom {
     game.floorGoal = 'clear';
     game.populateFloor();
     this.game = game;
+    this.chestRoll = Math.random();
+    this.chestPoint = chestSpot(level);
   }
 
   join(connectionId, key, raw, send) {
-    if (this.players.size >= PARTY_LIMIT && !this.players.has(key)) return false;
+    const occupancy = [...this.players.values()].filter(r => r.send && r.key !== key && !r.transferring).length;
+    if (occupancy >= PARTY_LIMIT) return false;
     let record = this.players.get(key);
     if (record?.send && (!record.transferring || record.id !== connectionId)) return false;
     if (record?.transferring) {
@@ -77,26 +82,55 @@ export class BattleRoom {
       player.x = this.game.level.spawn.x + (this.players.size % 2 ? 1.45 : -1.15);
       player.z = this.game.level.spawn.z - Math.floor(this.players.size / 2) * 1.55;
       this.game.level.resolve(player);
-      record = { player, loot: [], dirty: false, companion: null, key };
+      record = { player, loot: [], dirty: false, companions: new Map(), key };
       this.players.set(key, record);
       this.game.units.push(player);
-      const profile = COMPANIONS[save.companion];
-      if (profile) {
-        record.companion = new Companion(profile, player, player.x, player.z + 1.35);
-        this.game.level.resolve(record.companion);
-        this.game.units.push(record.companion);
+      const found = visitChest(save, this.floor, this.chestRoll);
+      if (found || this.hasChest) {
+        this.hasChest = true;
+        for (const r of this.players.values()) {
+          r.player.save.chest.found = true;
+          r.player.save.chest.misses = 0;
+          r.dirty = true;
+        }
       }
     } else {
       this.game.units.push(record.player);
-      if (record.companion?.alive) this.game.units.push(record.companion);
     }
     record.id = connectionId;
     record.send = send;
     record.expires = 0;
     record.dirty = true;
     if (this.game.level.portal.active) this.unlock(record.player.save);
+    this.refreshParty();
     this.snapshot(record, ++this.seq);
     return true;
+  }
+
+  refreshParty() {
+    const g = this.game;
+    const active = [...this.players.values()].filter(r => r.send && !r.transferring);
+    g.units = g.units.filter(u => !u.isCompanion);
+    let seats = PARTY_LIMIT - active.length;
+    // Her oyuncunun ilk yoldaşı, ardından varsa ikinci tercihi.
+    for (let slot = 0; slot < PARTY_LIMIT - 1; slot++) for (const record of active) {
+      const p = record.player, id = p.save.companions[slot];
+      if (!id || seats <= 0) continue;
+      let ally = record.companions.get(id);
+      if (!ally) {
+        ally = new Companion(COMPANIONS[id], p, p.x + (slot ? -1.3 : 1.3), p.z + .8);
+        record.companions.set(id, ally);
+      }
+      seats--;
+      if (!ally.alive) continue;
+      g.level.resolve(ally);
+      g.units.push(ally);
+    }
+    const members = Math.max(1, PARTY_LIMIT - seats);
+    if (g.partySize !== members) {
+      g.partySize = members;
+      for (const u of g.units) scaleEnemy(u, members);
+    }
   }
 
   leave(id) {
@@ -109,13 +143,14 @@ export class BattleRoom {
     this.game.units = this.game.units.filter(u => u !== record.player && u.owner !== record.player);
     this.game.projectiles = this.game.projectiles.filter(p => p.src !== record.player && p.src?.owner !== record.player);
     if (record.transferring) this.players.delete(record.key);
+    this.refreshParty();
     if (![...this.players.values()].some(r => r.send)) this.expires = record.expires;
   }
 
   playerGame(record) {
     const game = this.game;
     return {
-      ...game, player: record.player, save: record.player.save, loot: record.loot, inCombat: game.inCombat,
+      ...game, sharedRewards: true, floorChest: this.hasChest ? this.chestPoint : null, player: record.player, save: record.player.save, loot: record.loot, inCombat: game.inCombat,
       remainingEnemies: () => game.remainingEnemies(), onFloorCleared: noop,
       spawnUnit: (...args) => game.spawnUnit(...args), onDeath: game.onDeath,
       persist: () => { record.progress = true; },
@@ -141,6 +176,7 @@ export class BattleRoom {
       return;
     }
     if (victim.team !== 'enemy') return;
+    deathBurst(game, victim);
     if (victim.isBoss) for (const unit of game.units) if (unit.encounterAdd) unit.alive = false;
     if (victim.def_?.tactic === 'spore') victim.spore(game);
     const owner = source?.owner || source;
@@ -181,6 +217,10 @@ export class BattleRoom {
     if (message.action === 'portal') {
       const portal = game.level.portal;
       if (portal.active && dist(p.x, p.z, portal.x, portal.z) < 3.0) this.transfer(record, false);
+      return;
+    }
+    if (message.action === 'chest') {
+      if (openChest(this.playerGame(record))) record.dirty = true;
       return;
     }
     if (message.action === 'interact') {
@@ -256,7 +296,7 @@ export class BattleRoom {
     const progress = record.progress && Object.fromEntries(fields.map(k => [k, p.save[k]]));
     const sent = record.send({
       t: 'battleState', room: this.room, seq, player: { ...actorView(p), ack: record.ack }, actors,
-      ...shared, drops: record.loot,
+      ...shared, chest: this.hasChest && !p.save.chest.opened ? this.chestPoint : null, drops: record.loot,
       ...(record.dirty ? { save: p.save } : progress ? { progress } : {}),
     }, p.save);
     if (sent !== false) record.dirty = record.progress = false;
