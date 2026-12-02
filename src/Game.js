@@ -10,9 +10,9 @@ import { Renderer } from './core/Renderer.js';
 import { Camera } from './core/Camera.js';
 import { Input } from './core/Input.js';
 import { loadSave, newSave, writeSave, clearSave } from './core/Save.js';
-import { dist, pick, rand, hex } from './core/math.js';
+import { dist, rand, hex } from './core/math.js';
 import { CLASSES, availableAdvancements } from './data/classes.js';
-import { isBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
+import { isBossFloor, isMainBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
 import { addXp } from './systems/Progression.js';
 import { Effects } from './systems/Effects.js';
 import { Player } from './entities/Player.js';
@@ -23,6 +23,9 @@ import { NetClient } from './net/NetClient.js';
 import { HUD } from './ui/HUD.js';
 import { ClassTreeModal } from './ui/ClassTreeModal.js';
 import { ShopModal } from './ui/ShopModal.js';
+import { AdventureModal } from './ui/AdventureModal.js';
+import { COMPANIONS, RANKS } from './data/adventure.js';
+import { activateEvent, awardKill, collectLoot, Companion, drawExpedition, encounterPlan, goalRemaining, makeEvent } from './world/Expedition.js';
 
 export class Game {
   constructor(canvas) {
@@ -45,6 +48,7 @@ export class Game {
 
     this.treeModal = new ClassTreeModal(this);
     this.shopModal = new ShopModal(this);
+    this.adventureModal = new AdventureModal(this);
     this.hud = new HUD(this);
 
     this.bindInputs();
@@ -65,11 +69,13 @@ export class Game {
     const newBtn = document.getElementById('btn-new-game');
     const resetBtn = document.getElementById('btn-reset-save');
     const existing = loadSave();
+    const party = document.getElementById('party-code');
+    const selectParty = () => { this.net.party = party.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); };
 
     if (existing) {
       const cls = CLASSES[existing.classId] || CLASSES.novice;
       contBtn.classList.remove('hidden');
-      contBtn.innerHTML = `${cls.icon} Devam Et — <b>${existing.name}</b> <small>(Sv.${existing.level} ${cls.name} · ${existing.floor}. Kat)</small>`;
+      contBtn.innerHTML = `${cls.icon} Devam Et — <b>${existing.name.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</b> <small>(Sv.${existing.level} ${cls.name} · ${existing.floor}. Kat)</small>`;
       nameInput.value = existing.name;
       resetBtn.classList.remove('hidden');
     } else {
@@ -78,11 +84,13 @@ export class Game {
     }
 
     contBtn.onclick = () => {
+      selectParty();
       this.save = existing;
       titleEl.classList.add('hidden');
       this.bootWorld();
     };
     newBtn.onclick = () => {
+      selectParty();
       const nm = nameInput.value.trim().slice(0, 18) || 'Maceracı';
       this.save = newSave(nm);
       writeSave(this.save);
@@ -98,6 +106,7 @@ export class Game {
   bootWorld() {
     this.player = new Player(this.save);
     this.hud.show(true);
+    this.persist();
     this.hud.rebuildSkillBar();
     if (this.save.lastHub > 0 && this.save.floor > this.save.lastHub) {
       this.enterHub(this.save.lastHub);
@@ -121,7 +130,7 @@ export class Game {
         }
         this.pendingNpc = npc || null;
       }
-      this.player.command(this, w.x, w.z);
+      this.commandAt(w.x, w.z);
     });
 
     this.input.on('leftclick', () => {
@@ -138,15 +147,20 @@ export class Game {
 
     this.input.on('keydown', ({ key }) => {
       if (this.mode === 'title') return;
+      if (key === 'i') {
+        if (this.adventureModal.isOpen) this.adventureModal.close();
+        else this.adventureModal.open();
+        return;
+      }
       if (key === 'Escape') {
-        this.treeModal.close(); this.shopModal.close();
+        this.treeModal.close(); this.shopModal.close(); this.adventureModal.close();
         return;
       }
       if (key === 'Enter') {
         this.hud.focusChat();
         return;
       }
-      if (key === 'c') { this.treeModal.toggle(); return; }
+      if (key === 'c' && !this.adventureModal.isOpen) { this.treeModal.toggle(); return; }
       if (key === '`' || key === 'Dead' || key === '"') {
         document.getElementById('dev-panel').classList.toggle('hidden');
         return;
@@ -155,12 +169,10 @@ export class Game {
 
       const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
       if (['q', 'w', 'e', 'r'].includes(key)) {
-        const slot = key.toUpperCase();
-        this.player.tryCast(this, slot, w.x, w.z);
-        this.net.broadcastFx(this.player.x, this.player.z, 2.2, this.player.color);
+        this.castSkill(key.toUpperCase(), w.x, w.z);
       } else if (key === '1') this.player.usePotion(this, 'hp');
       else if (key === '2') this.player.usePotion(this, 'mp');
-      else if (key === 's') { this.player.moveTarget = null; this.player.attackTarget = null; }
+      else if (key === 's') this.stopPlayer();
       else if (key === ' ') this.camera.snap(this.player);
       else if (key === 'y') {
         this.camera.locked = !this.camera.locked;
@@ -169,7 +181,23 @@ export class Game {
     });
   }
 
-  anyModalOpen() { return this.treeModal.isOpen || this.shopModal.isOpen; }
+  commandAt(x, z) {
+    if (this.net.battle) this.net.command('move', { x, z, target: this.pickUnit(x, z, 'enemy')?.id });
+    else this.player.command(this, x, z);
+  }
+
+  stopPlayer() {
+    if (this.net.battle) this.net.command('stop');
+    this.player.moveTarget = null;
+    this.player.attackTarget = null;
+  }
+
+  castSkill(slot, x, z) {
+    if (this.net.battle) return this.net.command('cast', { slot, x, z });
+    if (this.player.tryCast(this, slot, x, z)) this.net.broadcastFx(this.player.x, this.player.z, 2.2, this.player.color);
+  }
+
+  anyModalOpen() { return this.treeModal.isOpen || this.shopModal.isOpen || this.adventureModal.isOpen; }
 
   // ── KAT & SIĞINAK GEÇİŞLERİ ───────────────────────────────
   clearWorld() {
@@ -180,6 +208,10 @@ export class Game {
     this.fx.clear();
     this.boss = null;
     this.pendingNpc = null;
+    this.loot = [];
+    this.companion = null;
+    this.floorEvent = null;
+    this.floorGoal = 'clear';
     this.portalCooldown = 1.2;
   }
 
@@ -200,39 +232,40 @@ export class Game {
     this.units.push(p);
     this.camera.snap(p);
 
+    if (this.net.party || isMultiplayerFloor(floor)) {
+      this.net.join(`${this.net.party ? `party:${this.net.party}:` : ''}floor:${floor}`, true);
+      this.hud.banner(floorTitle(floor), 'mp', 'Ortak karşılaşmaya bağlanılıyor…');
+      return;
+    }
+    this.populateFloor();
+    this.net.leave();
+  }
+
+  populateFloor() {
+    const floor = this.floor, p = this.player;
     const cfg = this.level.cfg;
     if (cfg.boss) {
-      const b = new Boss(cfg.boss, {
-        x: this.level.bossSpawn.x, z: this.level.bossSpawn.z,
-        statScale: cfg.scale, floor,
-      });
-      this.boss = b;
-      this.units.push(b);
-      this.hud.banner(`${floor}. KAT BOSSU — ${b.name}`, 'boss', b.title);
+      this.boss = new Boss(cfg.boss, { ...this.level.bossSpawn, statScale: cfg.scale, floor });
+      this.units.push(this.boss);
+      const category = isMainBossFloor(floor) ? 'ANA BOSS' : 'MİNİBOSS';
+      const hint = floor === 5 ? 'Zinciri bir sütuna yönelt.'
+        : floor === 10 ? 'Çan kalkanını bekle veya zinciri sütuna tak.'
+          : floor === 20 ? 'Titreşen çatlakların arasındaki açıklığı kullan.' : this.boss.title;
+      this.hud.banner(`${floor}. KAT · ${category} · ${this.boss.name}`, 'boss', hint);
     } else {
-      let spawned = 0;
-      const perPack = Math.max(2, Math.ceil(cfg.enemyCount / Math.max(1, this.level.packs.length)));
-      this.level.packs.forEach((pk, idx) => {
-        for (let i = 0; i < perPack && spawned < cfg.enemyCount; i++) {
-          const id = pick(cfg.biome.enemies);
-          this.spawnUnit(id, pk.x + rand(-2.2, 2.2), pk.z + rand(-2.2, 2.2), { packId: idx });
-          spawned++;
-        }
-      });
-      while (spawned < cfg.enemyCount) {
-        const x = 4 + Math.random() * (this.level.W - 8);
-        const z = 4 + Math.random() * (this.level.H * 0.7 - 4);
-        if (!this.level.blocked(x, z, 1)) {
-          this.spawnUnit(pick(cfg.biome.enemies), x, z, { packId: -1 });
-          spawned++;
-        }
-      }
+      const plan = encounterPlan(this.level, floor);
+      this.floorGoal = plan.goal;
+      for (const u of plan.enemies) this.spawnUnit(u.id, u.x, u.z, u);
+      this.floorEvent = makeEvent(this.level, plan.event);
       this.hud.banner(floorTitle(floor), isMultiplayerFloor(floor) ? 'mp' : 'normal',
-        isMultiplayerFloor(floor) ? 'Çok Oyunculu Yıldız Katı' : `${cfg.biome.name} · Tek Oyunculu`);
+        floor === 1 ? 'İlk Hafızan bir düşmandan düşecek. Işığın üzerinden geç ve I ile kuşan.' : cfg.biome.name);
+    }
+    const profile = COMPANIONS[this.save.companion];
+    if (profile) {
+      this.companion = new Companion(profile, p, p.x - 1.4, p.z - 0.6);
+      this.units.push(this.companion);
     }
 
-    if (isMultiplayerFloor(floor)) this.net.join(`floor:${floor}`);
-    else this.net.leave();
   }
 
   enterHub(hubFloor) {
@@ -259,10 +292,15 @@ export class Game {
       { id: 'blacksmith', name: 'Demirci Borin', role: 'Silah & Zırh', x: 5.2, z: 8.2, facing: 0.6, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.blacksmith },
       { id: 'alchemist', name: 'Simyacı Miriel', role: 'İksir & Şifa', x: W - 5.2, z: 8.2, facing: 2.5, shape: 'humanoid', scale: 1.0, look: NPC_LOOKS.alchemist },
       { id: 'master', name: 'Usta Valen', role: 'Meslek Ağacı [C]', x: W / 2 - 5.2, z: H - 6.5, facing: 0.2, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.master },
+      { id: 'neris', name: 'Neris', role: 'Hafıza Simsarı', x: W / 2 - 4.1, z: 6.4, facing: 0.4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.neris },
+      { id: 'company', name: 'Yolcuların Ocağı', role: 'Yoldaş Kadrosu', x: W / 2 + 4.1, z: 6.4, facing: 2.7, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.company },
       { id: 'herald', name: 'Geçit Muhafızı', role: 'Kat Geçitleri', x: W / 2 + 5.2, z: H - 6.5, facing: 2.9, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.herald },
     ];
 
-    if (pub) {
+    if (this.net.party) {
+      this.net.join(`party:${this.net.party}:hub:${hubFloor}`);
+      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'mp', 'Özel parti sığınağı');
+    } else if (pub) {
       this.net.join(`hub:${hubFloor}`);
       this.hud.banner(`GÖK MEYDANI — HERKESE AÇIK LOBİ`, 'mp',
         `${hubFloor}. Kat Mührü kırıldı! Diğer maceracılarla buluş ve Yıldız Katlarına çık.`);
@@ -281,9 +319,7 @@ export class Game {
     return u;
   }
 
-  remainingEnemies() {
-    return this.units.filter((u) => u.alive && u.team === 'enemy').length;
-  }
+  remainingEnemies() { return goalRemaining(this); }
 
   // ── ÖLÜM, GANİMET, MESLEK DEĞİŞİMİ ───────────────────────
   onDeath(victim) {
@@ -300,16 +336,19 @@ export class Game {
     if (victim.team === 'enemy') {
       this.fx.burst(victim.x, victim.z, victim.color || 0xffffff, victim.isBoss ? 45 : 16, { speed: victim.isBoss ? 8 : 4, life: 0.7 });
       const sc = this.level.cfg?.scale || { xp: 8, gold: 3 };
-      const xpGain = Math.round(sc.xp * (victim.xpValue || 1));
-      const goldGain = Math.max(1, Math.round(sc.gold * (victim.goldValue || 1) * rand(0.8, 1.25)));
+      const reward = victim.encounterAdd ? 0 : RANKS[victim.rank]?.reward || 1;
+      const xpGain = Math.round(sc.xp * (victim.xpValue ?? 1) * reward);
+      const goldGain = Math.round(sc.gold * (victim.goldValue ?? 1) * reward * rand(0.85, 1.15));
       this.save.gold += goldGain;
-      this.save.killed++;
-      this.fx.float(victim.x, victim.z - 0.3, `+${goldGain} 🪙`, '#ffd56b', 14, 1.6);
+      if (reward) this.save.killed++;
+      if (goldGain) this.fx.float(victim.x, victim.z - 0.3, `+${goldGain} 🪙`, '#ffd56b', 14, 1.6);
+      if (victim.def_?.tactic === 'spore') victim.spore(this);
+      awardKill(this, victim);
       const ups = addXp(this.save, xpGain);
       if (ups > 0) this.onLevelUp(ups);
 
       if (this.remainingEnemies() === 0) {
-        this.onFloorCleared(victim.isBoss);
+        this.onFloorCleared(isBossFloor(this.floor));
       }
       this.persist();
     }
@@ -331,6 +370,7 @@ export class Game {
   }
 
   onFloorCleared(wasBoss) {
+    if (this.level.portal.active) return;
     this.level.portal.active = true;
     this.fx.ring(this.level.portal.x, this.level.portal.z, 4, 0x7be8ff, 0.9);
     if (wasBoss) {
@@ -349,6 +389,7 @@ export class Game {
   }
 
   changeClass(classId) {
+    if (this.net.battle) { this.hud.toast('Ortak katta mesleğini sığınakta değiştir.'); return; }
     const cls = CLASSES[classId];
     if (!cls) return;
     this.save.classId = classId;
@@ -413,10 +454,14 @@ export class Game {
   interactNpc(npc) {
     this.player.moveTarget = null;
     if (npc.id === 'master') this.treeModal.open();
+    else if (npc.id === 'neris') this.adventureModal.open('forge');
+    else if (npc.id === 'company') this.adventureModal.open('party');
     else this.shopModal.open(npc.id);
   }
 
   tryInteract() {
+    if (this.net.battle && this.floorEvent && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) return this.net.command('interact');
+    if (activateEvent(this)) return;
     if (this.mode === 'hub') {
       const npc = this.nearestNpc(3.5);
       if (npc) { this.interactNpc(npc); return; }
@@ -427,6 +472,9 @@ export class Game {
   }
 
   usePortal() {
+    if (!this.player.alive || this.anyModalOpen()) return;
+    if (this.net.battle) return this.net.command('portal');
+    collectLoot(this, 5);
     if (this.mode === 'hub') {
       this.enterFloor(this.hubFloor + 1);
     } else if (isBossFloor(this.floor)) {
@@ -448,10 +496,8 @@ export class Game {
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  update(dt) {
+  simulate(dt) {
     this.time += dt;
-    this.portalCooldown = Math.max(0, this.portalCooldown - dt);
-
     // Zamanlayıcılar
     for (const tm of this.timers) if (this.time >= tm.at) { tm.done = true; tm.fn(); }
     this.timers = this.timers.filter((t) => !t.done);
@@ -474,13 +520,22 @@ export class Game {
       }
       this.level.resolve(alive[i]);
     }
-    this.units = this.units.filter((u) => u.alive || u === this.player);
+    this.units = this.units.filter(u => u.alive || u.save);
 
     for (const pr of this.projectiles) pr.update(dt, this);
     this.projectiles = this.projectiles.filter((p) => !p.dead);
 
     this.fx.update(dt, this);
+  }
+
+  update(dt) {
+    this.portalCooldown = Math.max(0, this.portalCooldown - dt);
     this.net.update(dt);
+    if (this.net.battle) this.time += dt;
+    else {
+      this.simulate(dt);
+      collectLoot(this);
+    }
     this.camera.update(dt, this.player, this.input, this.renderer);
 
     // Bekleyen NPC'ye vardıysa konuş
@@ -492,14 +547,15 @@ export class Game {
     // Portal kontrolü
     const pt = this.level.portal;
     const nearPortal = pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 1.7;
-    if (nearPortal && this.portalCooldown <= 0 && this.player.alive) {
+    if (nearPortal && this.portalCooldown <= 0 && this.player.alive && !this.anyModalOpen()) {
+      this.portalCooldown = 0.4;
       this.usePortal();
-      return;
     }
 
     // Etkileşim ipucu
     const nearNpc = this.mode === 'hub' ? this.nearestNpc(3.2) : null;
     if (nearNpc) this.hud.setPrompt(`[F] veya Tıkla — ${nearNpc.name} (${nearNpc.role})`);
+    else if (this.floorEvent && !this.floorEvent.used && !this.save.eventClaims.includes(this.floor) && !pt.active && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) this.hud.setPrompt(`[F] · ${this.floorEvent.name} · ${this.floorEvent.note}`);
     else if (pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 3.4) this.hud.setPrompt(`Geçide yürü — ${pt.label}`);
     else this.hud.setPrompt('');
 
@@ -580,6 +636,7 @@ export class Game {
     R.drawLighting(L.darkness, L.pal.fog);
 
     // Işık üstü efektler, isimlikler ve hasar sayıları
+    drawExpedition(this, R);
     this.fx.drawAir(R);
     this.drawNameplates(R);
     this.fx.drawTexts(R);
@@ -599,10 +656,11 @@ export class Game {
     for (const u of this.units) {
       if (!u.alive || u === p || R.offscreen(u.x, u.z, 3)) continue;
       const top = (u.scale || 1) * 1.95;
-      const col = u.team === 'player' ? '#7dffa1' : u.isBoss ? '#ff4747' : '#e05347';
+      if (u.mark) R.groundCircle(u.x, u.z, u.radius * 1.45, null, '#f5c878', 1.7);
+      const col = u.team === 'player' ? '#7dffa1' : u.isBoss ? '#ff4747' : u.rank === 'elite' ? '#d79bff' : u.rank === 'veteran' ? '#74baff' : '#e05347';
       R.bar(u.x, u.z, top, u.isBoss ? 86 : 42, u.hp / u.maxHp, col);
-      if (u.isBoss || u === this.hoveredUnit) {
-        R.text(u.name, u.x, u.z, top + 0.3, { size: u.isBoss ? 13 : 11, color: u.isBoss ? '#ffd56b' : '#ffd0c8' });
+      if (u.isBoss || u.isCompanion || u.rank === 'elite' || u === this.hoveredUnit) {
+        R.text(u.rank && u.rank !== 'normal' && !u.isBoss ? `${RANKS[u.rank].name} · ${u.name}` : u.name, u.x, u.z, top + 0.3, { size: u.isBoss ? 13 : 11, color: u.isBoss ? '#ffd56b' : '#ffd0c8' });
       }
       if (u.stunned(this.time)) R.text('★', u.x, u.z, top + 0.25, { size: 13, color: '#ffe066' });
     }
@@ -616,7 +674,7 @@ export class Game {
     // Diğer oyuncular / lobi yoldaşları
     for (const a of this.net.visibleActors()) {
       const cls = CLASSES[a.classId] || CLASSES.novice;
-      R.bar(a.x, a.z, 2.2, 46, (a.hp || 100) / (a.maxHp || 100), '#6ec6ff');
+      R.bar(a.x, a.z, 2.2, 46, (a.hp ?? 100) / (a.maxHp || 100), '#6ec6ff');
       R.text(`${cls.icon} Sv.${a.level} ${a.name}`, a.x, a.z, 2.48, { size: 11, color: '#cfeaff' });
       if (a.bubble && a.bubble.until > this.time) {
         R.text(`«${a.bubble.text}»`, a.x, a.z, 2.9, { size: 12, color: '#fff6cc' });

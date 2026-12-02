@@ -5,7 +5,7 @@ import { TILT, HEIGHT } from '../core/Renderer.js';
 import { seeded, rgba } from '../core/math.js';
 import { floorConfig } from '../data/floors.js';
 
-const P = 24; // zemin önbelleği piksel/birim
+const P = 36; // zemin önbelleği piksel/birim
 
 const HUB_PALETTE = {
   id: 'hub', name: 'Sığınak', floor: ['#4a4540', '#433e39'], wall: '#2a2622', wallTop: '#5e554b', accent: '#ffcf7a', deco: 'town',
@@ -27,7 +27,7 @@ export class Level {
   }
 
   // ── ÜRETİCİLER ────────────────────────────────────────────
-  static forFloor(floor) {
+  static forFloor(floor, { headless = false } = {}) {
     const cfg = floorConfig(floor);
     const L = new Level({ type: 'floor', width: Math.round(cfg.width), height: Math.round(cfg.height), palette: cfg.biome, seed: floor * 7919 + 13 });
     L.cfg = cfg;
@@ -42,6 +42,11 @@ export class Level {
       astral: ['crystal', 'pillar', 'rock'],
     }[cfg.biome.id];
 
+    if (!cfg.boss && cfg.biome.id === 'astral') {
+      const chapter = Math.floor((floor - 41) / 10);
+      if (chapter % 3 === 1) kinds.splice(0, kinds.length, 'crystal', 'crystal', 'rock');
+      if (chapter % 3 === 2) kinds.splice(0, kinds.length, 'pillar', 'brazier', 'rock');
+    }
     if (cfg.boss) {
       // dairesel arena: kenarlarda simetrik sütunlar
       const cx = L.W / 2, cz = L.H / 2;
@@ -52,6 +57,10 @@ export class Level {
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
         L.obstacles.push({ kind: 'brazier', x: cx + Math.cos(a) * 7, z: cz + Math.sin(a) * 6, r: 0.45, h: 1 });
+      }
+      if (floor === 5 || floor === 10) {
+        L.obstacles.push({ kind: 'pillar', x: cx - 4, z: cz + 5, r: 0.8, h: 2.4 });
+        L.obstacles.push({ kind: 'pillar', x: cx + 4, z: cz + 5, r: 0.8, h: 2.4 });
       }
       L.bossSpawn = { x: cx, z: cz - 2 };
     } else {
@@ -68,8 +77,10 @@ export class Level {
       }
     }
     for (let x = 4; x < L.W - 2; x += 7) L.torches.push({ x, z: 0.05 });
-    L.genDecor(cfg.biome.deco, 40 + floor);
-    L.buildFloorCache();
+    if (!headless) {
+      L.genDecor(cfg.biome.deco, Math.min(92, 40 + floor));
+      L.buildFloorCache();
+    }
     return L;
   }
 
@@ -89,6 +100,8 @@ export class Level {
     // tezgâhlar
     L.obstacles.push({ kind: 'stall', x: 3.5, z: 5.5, w: 3.4, d: 1.4, h: 1.2, color: '#a93226' });
     L.obstacles.push({ kind: 'stall', x: L.W - 6.9, z: 5.5, w: 3.4, d: 1.4, h: 1.2, color: '#1f618d' });
+    L.obstacles.push({ kind: 'stall', x: cx - 5.5, z: 4, w: 2.8, d: 1.2, h: 1.15, color: '#734765' });
+    L.obstacles.push({ kind: 'stall', x: cx + 2.7, z: 4, w: 2.8, d: 1.2, h: 1.15, color: '#416657' });
     L.obstacles.push({ kind: 'banner', x: cx - 3.2, z: 1.2, r: 0.2, h: 3.4, color: '#922b21' });
     L.obstacles.push({ kind: 'banner', x: cx + 3.2, z: 1.2, r: 0.2, h: 3.4, color: '#922b21' });
     if (isPublic) L.obstacles.push({ kind: 'board', x: L.W - 6, z: L.H - 9.5, w: 2.4, d: 0.4, h: 2.2 });
@@ -168,13 +181,21 @@ export class Level {
     const g = c.getContext('2d');
     const r = seeded(this.W * 131 + this.H);
     const [c1, c2] = this.pal.floor;
-    const tw = 2, th = 2;
+    const grove = this.pal.id === 'grove';
+    const astral = this.pal.id === 'astral';
+    const tw = grove ? 2.8 : astral ? 2.5 : 2;
+    const th = grove ? 1.35 : astral ? 2.5 : 2;
     for (let tz = 0; tz < this.H; tz += th) {
       for (let tx = 0; tx < this.W; tx += tw) {
-        const off = this.type === 'hub' ? 0 : ((tz / th) % 2) * 1;
-        g.fillStyle = ((tx / tw + tz / th) % 2 === 0) ? c1 : c2;
+        const off = this.type === 'hub' ? 0 : (Math.round(tz / th) % 2) * 1;
+        g.fillStyle = (Math.round(tx / tw + tz / th) % 2 === 0) ? c1 : c2;
         const x = (tx + off) * P, y = tz * P * TILT, w = tw * P, h = th * P * TILT;
         g.fillRect(x - P, y, w, h);
+        for (let n = 0; n < 7; n++) {
+          const sx = x - P + r() * w, sy = y + r() * h;
+          g.fillStyle = r() > 0.5 ? '#ffffff09' : '#11101913';
+          g.fillRect(sx, sy, 1 + r() * 7, 1 + r() * 3);
+        }
         // taş dokusu
         g.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.03})`;
         g.fillRect(x - P + 1, y + 1, w - 2, 2);
@@ -188,6 +209,7 @@ export class Level {
         }
       }
     }
+    if (grove || astral) this.drawBiomeInlay(g, c);
     // yol / halı
     if (this.type === 'floor' && this.pal.id === 'crypt') {
       g.fillStyle = 'rgba(110,20,20,0.45)';
@@ -248,6 +270,34 @@ export class Level {
       g.fillStyle = s; g.fillRect(dir > 0 ? 0 : c.width - 2 * P, 0, 2 * P, c.height);
     }
     this.floorCache = c;
+  }
+
+  drawBiomeInlay(ctx, canvas) {
+    const x = canvas.width, y = canvas.height;
+    if (this.pal.id === 'grove') {
+      for (const side of [0.17, 0.83]) {
+        ctx.fillStyle = '#15281c'; ctx.fillRect(x * side - 13, 0, 26, y);
+        ctx.fillStyle = '#48786877'; ctx.fillRect(x * side - 6, 0, 12, y);
+        ctx.strokeStyle = '#8aaf9459'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x * side - 9, 0); ctx.lineTo(x * side - 9, y); ctx.stroke();
+      }
+      for (let i = 0; i < 4; i++) {
+        ctx.strokeStyle = '#443a26b0'; ctx.lineWidth = 5 - i / 2;
+        ctx.beginPath(); ctx.moveTo(0, y * (0.18 + i * 0.22));
+        ctx.bezierCurveTo(x * 0.2, y * 0.6, x * 0.38, y * 0.35, x * 0.68, y * (0.33 + i * 0.16));
+        ctx.stroke();
+      }
+    } else {
+      const accent = this.pal.accent;
+      ctx.strokeStyle = accent + '50'; ctx.lineWidth = 3;
+      for (let i = 1; i <= 4; i++) {
+        ctx.beginPath(); ctx.ellipse(x / 2, y / 2, x * i * 0.097, y * i * 0.098, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      for (const side of [0.26, 0.74]) {
+        ctx.strokeStyle = accent + '36';
+        ctx.beginPath(); ctx.moveTo(x * side, 0); ctx.lineTo(x * (1 - side), y); ctx.stroke();
+      }
+    }
   }
 
   update(dt, game) {

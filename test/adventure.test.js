@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { newSave, migrateSave } from '../src/core/Save.js';
+import { addMemory, effectiveSkill, equipped, equipMemory, etchAttribute, recruit, salvageMemory, updateLoadout, upgradeSkill } from '../src/systems/Adventure.js';
+import { computeStats, FORGE_CAP, upgradeCost } from '../src/systems/Progression.js';
+import { biomeFor, isMainBossFloor } from '../src/data/floors.js';
+import { BattleRoom } from '../src/server/BattleRoom.js';
+import { Combat } from '../src/systems/Combat.js';
+import { encounterPlan } from '../src/world/Expedition.js';
+import { Level } from '../src/world/Level.js';
+
+test('eski kayıt korunur ve yabancı Hafıza kuşanılmaz', () => {
+  const normalized = migrateSave({ version: 1, name: 'Gezgin', classId: 'ranger', level: 28, weaponLv: 8, armorLv: 4, lastHub: 20 });
+  assert.equal(normalized.weaponLv, 8);
+  assert.equal(normalized.armorLv, 4);
+  assert.equal(normalized.lastHub, 20);
+  assert.deepEqual(migrateSave(normalized), normalized);
+  const other = newSave('Öteki');
+  const original = computeStats(normalized);
+  const item = addMemory(normalized, { template: 'flint_bow', tier: 2, source: 'Okçu' });
+  other.memories.push(item);
+  assert.equal(equipMemory(other, item.id), false);
+  assert.equal(equipMemory(normalized, item.id), true);
+  assert.ok(computeStats(normalized).atk > original.atk);
+  assert.equal(salvageMemory(normalized, item.id), false);
+});
+
+test('nitelik maliyeti bir kez alınır ve Ateşli Ok gerçek yanma tanımlar', () => {
+  const save = newSave('Korucu');
+  save.essence = 9;
+  save.stones.ember = 1;
+  const item = addMemory(save, { template: 'flint_bow', tier: 1, source: 'Okçu' });
+  assert.ok(etchAttribute(save, item.id, 'ember'));
+  assert.ok(!etchAttribute(save, item.id, 'ember'));
+  assert.equal(save.stones.ember, 0);
+  equipMemory(save, item.id);
+  assert.deepEqual(equipped(save, 'weapon').attributes, ['ember']);
+  save.skillGlyphs.piercing_arrow = 'ember';
+  assert.ok(upgradeSkill(save, 'piercing_arrow'));
+  const skill = effectiveSkill(save, 'piercing_arrow');
+  assert.equal(skill.name, 'Ateşli Ok');
+  assert.equal(skill.rank, 2);
+  assert.ok(skill.effects.dot.dur > 0);
+  assert.ok(skill.pierce);
+  assert.equal(upgradeCost(FORGE_CAP - 1), 106);
+  assert.equal(updateLoadout(save, 'glyph', 'piercing_arrow:echo'), false);
+  save.bossClaims.push(10);
+  assert.ok(updateLoadout(save, 'glyph', 'piercing_arrow:echo'));
+  assert.ok(effectiveSkill(save, 'piercing_arrow').echo);
+});
+
+test('yoldaş kadrosuna tekrar alırken ikinci kez altın alınmaz', () => {
+  const save = newSave('Öncü');
+  save.lastHub = 5;
+  save.gold = 100;
+  assert.ok(recruit(save, 'teyra'));
+  assert.equal(save.companion, 'teyra');
+  assert.equal(save.gold, 65);
+  assert.ok(recruit(save, 'teyra'));
+  assert.equal(save.companion, null);
+  assert.ok(recruit(save, 'teyra'));
+  assert.equal(save.gold, 65);
+});
+
+test('ilk iki biyom ayrı ve Yıldız Katları farklı rütbe ve amaç üretir', () => {
+  assert.ok(biomeFor(1).enemies.every(id => !biomeFor(11).enemies.includes(id)));
+  assert.notDeepEqual(biomeFor(41).enemies, biomeFor(51).enemies);
+  const level = Level.forFloor(42, { headless: true });
+  const plan = encounterPlan(level, 42, 442);
+  assert.equal(plan.goal, 'bounty');
+  assert.equal(plan.enemies.filter(u => u.mark).length, 2);
+  assert.ok(plan.enemies.some(u => u.rank === 'elite'));
+  assert.ok(plan.enemies.some(u => u.rank === 'normal'));
+  assert.equal(isMainBossFloor(5), false);
+  assert.equal(isMainBossFloor(10), true);
+});
+
+test('iki oyuncu ortak hasarı görür, sığınak ve kişisel boss ödülü bir kez açılır', () => {
+  const room = new BattleRoom('party:TEST:floor:5', 5);
+  let first, second;
+  const a = newSave('A'), b = newSave('B');
+  assert.ok(room.join('a', 'aaaaaaaaaaaaaaaa', a, m => { if (m.t === 'battleState') first = m; }));
+  assert.ok(room.join('b', 'bbbbbbbbbbbbbbbb', b, m => { if (m.t === 'battleState') second = m; }));
+  const game = room.game;
+  const boss = game.boss;
+  const player = room.players.get('aaaaaaaaaaaaaaaa').player;
+  const companion = game.spawnUnit('ally_wolf', boss.x, boss.z, { team: 'player', owner: player });
+  Combat.damage(game, companion, boss, boss.maxHp * 20, { noCrit: true });
+  assert.ok(boss.hp >= boss.maxHp * .65 - 1);
+  const hp = boss.hp;
+  Combat.damage(game, player, boss, 10, { noCrit: true });
+  room.tick(1 / 30, true);
+  assert.ok(first.units.find(u => u.id === boss.id).hp < hp);
+  assert.equal(first.units.find(u => u.id === boss.id).hp, second.units.find(u => u.id === boss.id).hp);
+  boss.runPattern('summon', game);
+  const adds = game.units.filter(u => u.encounterAdd);
+  Combat.damage(game, player, boss, boss.maxHp * 20, { noCrit: true });
+  assert.equal(game.level.portal.active, false);
+  for (const add of adds) Combat.damage(game, player, add, add.maxHp * 20, { noCrit: true });
+  assert.equal(game.level.portal.active, true);
+  room.tick(1 / 30, true);
+  assert.equal(first.save.lastHub, 5);
+  assert.equal(second.save.lastHub, 5);
+  assert.equal(first.save.memories.length, 1);
+  assert.equal(second.save.memories.length, 1);
+  assert.notEqual(first.save.memories[0].owner, second.save.memories[0].owner);
+  room.leave('b');
+  assert.ok(room.join('b2', 'bbbbbbbbbbbbbbbb', b, m => { if (m.t === 'battleState') second = m; }));
+  assert.equal(second.save.memories.length, 1);
+  assert.ok(second.portal);
+});

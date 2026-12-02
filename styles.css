@@ -448,3 +448,37 @@ button, input { font-family: inherit; color: inherit; }
   .minimap-wrap { display: none; }
   .bars-stack { min-width: 220px; }
 }
+
+
+/* Hafıza envanteri, sığınak tezgâhı ve karşılaşma bilgisi */
+.adventure-card { width: min(760px, 94vw); }
+.adventure-card .modal-head p { color: #d7b877; }
+.adventure-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 17px 10px; }
+.adventure-tabs button { background: #25201c; border: 1px solid #665335; border-radius: 5px; padding: 7px 11px; cursor: pointer; }
+.adventure-tabs button[aria-selected="true"] { background: #4b3a23; border-color: #d4b372; color: #fff0cb; }
+.adventure-body { max-height: min(60vh, 560px); overflow: auto; }
+.adventure-body > p { color: #d5c8b6; margin: 6px 0 10px; }
+.adventure-slots { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.adventure-slots span { font-size: 12px; background: #211b17; border: 1px solid #5d4b2f; padding: 6px 8px; border-radius: 4px; }
+.adventure-slots strong { color: #f3dba7; }
+.adventure-item { align-items: flex-start; flex-wrap: wrap; }
+.adventure-item p { line-height: 1.5; }
+.adventure-buttons { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
+.adventure-buttons .btn-gold { font-size: 12px; }
+.glyph-option { display: grid; gap: 3px; max-width: 170px; }
+.glyph-option small { color: #c5b8a6; font-size: 11px; }
+.adventure-event, .party-status {
+  position: absolute; top: 105px; pointer-events: none; z-index: 4;
+  padding: 6px 10px; font-size: 12px; color: #e4d7c2; background: #201b20ed;
+  border: 1px solid #6f587a; border-radius: 6px;
+}
+.adventure-event { left: 14px; }
+.party-status { right: 14px; border-color: #576c67; }
+@media (max-width: 650px) {
+  .adventure-card .shop-item { display: block; }
+  .adventure-buttons { margin-top: 6px; }
+  .adventure-event, .party-status { top: 135px; }
+}
+
+.party-code-label { color: #e4ceb0; font-size: 13px; }
+.party-code-label small { color: #b8a585; margin-left: 4px; }

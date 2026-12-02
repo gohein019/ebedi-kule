@@ -3,10 +3,10 @@
 //  üst kat ve mod göstergesi, boss barı, mini harita, sohbet,
 //  meslek terfi uyarısı ve prototip test konsolu.
 // ─────────────────────────────────────────────────────────────
-import { SKILLS } from '../data/skills.js';
+import { effectiveSkill } from '../systems/Adventure.js';
 import { availableAdvancements } from '../data/classes.js';
 import { xpToNext } from '../systems/Progression.js';
-import { floorTitle, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP } from '../data/floors.js';
+import { floorTitle, isMainBossFloor, hubIsPublic, SINGLEPLAYER_CAP } from '../data/floors.js';
 import { hex } from '../core/math.js';
 
 export class HUD {
@@ -32,6 +32,7 @@ export class HUD {
   show(v) { this.root.classList.toggle('hidden', !v); }
 
   bindStatic() {
+    document.getElementById('btn-adventure').onclick = () => this.game.adventureModal.open();
     document.getElementById('btn-open-tree').onclick = () => this.game.treeModal.toggle();
     document.getElementById('btn-cam-lock').onclick = () => {
       this.game.camera.locked = !this.game.camera.locked;
@@ -82,7 +83,7 @@ export class HUD {
     this.slotEls = {};
     for (const slot of ['Q', 'W', 'E', 'R']) {
       const id = p.skillIn(slot);
-      const sk = id ? SKILLS[id] : null;
+      const sk = effectiveSkill(p.save, id);
       const btn = document.createElement('button');
       btn.className = 'skill-slot' + (sk ? '' : ' locked');
       btn.innerHTML = sk
@@ -90,13 +91,13 @@ export class HUD {
            <span class="s-key">${slot}</span>
            <span class="s-mana">${sk.mana}</span>
            <span class="s-cd"></span>
-           <div class="s-tip"><b>${sk.name}</b><small>${sk.cd}sn · ${sk.mana} Mana</small><p>${sk.desc}</p></div>`
+           <div class="s-tip"><b>${sk.name}</b><small>${Number(sk.cd.toFixed(1))} sn · ${sk.mana} Mana</small><p>${sk.desc}</p></div>`
         : `<span class="s-ico">🔒</span><span class="s-key">${slot}</span>
            <div class="s-tip"><b>Kilitli Yetenek</b><p>Sv.10'da meslek seçtiğinde açılır.</p></div>`;
       if (sk) {
         btn.onclick = () => {
           const w = this.game.renderer.toWorld(this.game.input.mouse.sx, this.game.input.mouse.sy);
-          p.tryCast(this.game, slot, w.x, w.z);
+          this.game.castSkill(slot, w.x, w.z);
         };
       }
       wrap.appendChild(btn);
@@ -155,24 +156,36 @@ export class HUD {
     const modeEl = document.getElementById('hud-mode');
     const objEl = document.getElementById('hud-objective');
     if (g.mode === 'hub') {
-      const pub = hubIsPublic(g.hubFloor);
-      locEl.textContent = pub ? `Gök Meydanı (${g.hubFloor}. Kat Lobisi)` : `${g.hubFloor}. Kat Sığınağı`;
-      modeEl.textContent = pub ? `🌐 AÇIK LOBİ · ${g.net.onlineCount()} Çevrimiçi` : '🔥 GÜVENLİ SIĞINAK';
+      const pub = hubIsPublic(g.hubFloor) || !!g.net.party;
+      locEl.textContent = g.net.party ? `${g.hubFloor}. Kat · Özel Parti` : pub ? `Gök Meydanı (${g.hubFloor}. Kat Lobisi)` : `${g.hubFloor}. Kat Sığınağı`;
+      modeEl.textContent = pub ? `🌐 AÇIK LOBİ · ${g.net.onlineCount()} Oyuncu` : '🔥 GÜVENLİ SIĞINAK';
       modeEl.className = 'mode-pill ' + (pub ? 'mp' : 'hub');
       objEl.textContent = `Sonraki Kat: ${g.hubFloor + 1}. Kat — Geçide yürü veya [F] ile tüccarlarla konuş`;
       this.chatBox.classList.toggle('hidden', !pub);
     } else {
-      const mp = isMultiplayerFloor(g.floor);
+      const mp = !!g.net.battle;
       locEl.textContent = floorTitle(g.floor);
       modeEl.textContent = mp
         ? `🌐 ÇOK OYUNCULU · ${g.net.onlineCount()} Oyuncu`
         : `🗡️ TEK OYUNCULU (${g.floor}/${SINGLEPLAYER_CAP})`;
       modeEl.className = 'mode-pill ' + (mp ? 'mp' : 'sp');
-      const left = g.remainingEnemies();
-      objEl.textContent = left > 0
-        ? (g.boss && g.boss.alive ? `Kat Gardiyanı: ${g.boss.name} — Onu alt et!` : `Kalan Düşman: ${left}`)
+      const left = g.level.portal.active ? 0 : g.remainingEnemies();
+      objEl.textContent = mp && !g.net.battleReady ? 'Ortak karşılaşmaya bağlanılıyor…' : left > 0
+        ? (g.boss && g.boss.alive ? `${isMainBossFloor(g.floor) ? 'Ana Boss' : 'Miniboss'} · ${g.boss.name}${g.boss.hp < g.boss.maxHp * 0.5 ? ' · İkinci faz' : ''}` : g.floorGoal === 'bounty' ? `Av · İşaretli Seçkinler: ${left}`
+          : g.floorGoal === 'escort' ? `Geçit Baskını · Muhafız ve peşindeki düşmanlar: ${left}` : `Kalan Düşman: ${left}`)
         : `✓ Kat temizlendi! Kuzeydeki geçide ilerle`;
       this.chatBox.classList.toggle('hidden', !mp);
+    }
+
+    const event = document.getElementById('adventure-event');
+    const activeEvent = g.floorEvent && !g.floorEvent.used && !s.eventClaims.includes(g.floor) && !g.level.portal.active;
+    event.classList.toggle('hidden', !activeEvent);
+    if (activeEvent) event.textContent = g.floorEvent.name + ' · yakında [F]';
+    const party = document.getElementById('party-status');
+    party.classList.toggle('hidden', !g.companion);
+    if (g.companion) {
+      const u = g.companion;
+      party.textContent = u.alive ? `${u.name} · ${u.profile.role} · ${Math.ceil(u.hp)} / ${u.maxHp} Can` : `${u.name} düştü · sonraki katta geri döner`;
     }
 
     // Boss barı

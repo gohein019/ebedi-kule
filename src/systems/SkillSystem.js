@@ -2,7 +2,7 @@
 //  YETENEK SİSTEMİ — veri odaklı yürütücüler
 //  Yeni tip: HANDLERS'a `tip: (game, caster, skill, tx, tz) => bool` ekle.
 // ─────────────────────────────────────────────────────────────
-import { SKILLS } from '../data/skills.js';
+import { effectiveSkill } from './Adventure.js';
 import { Combat } from './Combat.js';
 import { Projectile } from '../entities/Projectile.js';
 import { angleTo, dist, rand } from '../core/math.js';
@@ -13,7 +13,7 @@ const HANDLERS = {
     c.facing = ang; c.attackAnim = 1;
     const spread = (s.angle * Math.PI) / 180;
     for (const u of Combat.unitsInCone(game, c.x, c.z, s.range, ang, spread, c.team)) {
-      Combat.damage(game, c, u, c.atk * s.dmg);
+      Combat.damage(game, c, u, c.atk * s.dmg, { echo: s.echo });
       Combat.applyEffects(game, c, u, s.effects);
     }
     game.fx.slash(c.x, c.z, ang, spread, s.range, s.color, 0.3);
@@ -26,7 +26,7 @@ const HANDLERS = {
     game.projectiles.push(new Projectile({
       x: c.x + Math.cos(ang) * 0.5, z: c.z + Math.sin(ang) * 0.5, y: 1.1, angle: ang,
       speed: s.speed, range: s.range, radius: s.radius, team: c.team, src: c,
-      dmg: c.atk * s.dmg, pierce: s.pierce, aoe: s.aoe, effects: s.effects, color: s.color, size: 1.3,
+      dmg: c.atk * s.dmg, pierce: s.pierce, aoe: s.aoe, effects: s.effects, echo: s.echo, color: s.color, size: 1.3,
     }));
     return true;
   },
@@ -52,7 +52,7 @@ const HANDLERS = {
         onTick: (zn) => {
           const hits = Combat.unitsInRadius(game, zn.x, zn.z, zn.r, c.team);
           for (const u of hits) {
-            Combat.damage(game, c, u, c.atk * s.dmg, { silent: s.duration && s.dmg < 1 && hits.length > 3 });
+            Combat.damage(game, c, u, c.atk * s.dmg, { silent: s.duration && s.dmg < 1 && hits.length > 3, echo: s.echo });
             Combat.applyEffects(game, c, u, s.effects);
           }
           if (s.heal) Combat.heal(game, c, c.maxHp * s.heal, !!s.duration);
@@ -70,7 +70,7 @@ const HANDLERS = {
     let ang = angleTo(c.x, c.z, tx, tz);
     if (s.dir === 'backward') ang += Math.PI;
     c.facing = ang;
-    c.dash = { ang, remaining: s.distance, speed: s.speed, dmg: s.dmg ? c.atk * s.dmg : 0, radius: s.radius || 1, effects: s.effects, color: s.color, hit: new Set() };
+    c.dash = { ang, remaining: s.distance, speed: s.speed, dmg: s.dmg ? c.atk * s.dmg : 0, radius: s.radius || 1, effects: s.effects, echo: s.echo, color: s.color, hit: new Set() };
     game.fx.burst(c.x, c.z, s.color, 10, { speed: 3, life: 0.4 });
     return true;
   },
@@ -98,14 +98,17 @@ const HANDLERS = {
 
   summon(game, c, s) {
     const unit = s.unit === 'wolf' ? 'ally_wolf' : 'skeleton';
-    for (let i = 0; i < s.count; i++) {
-      const a = (i / s.count) * Math.PI * 2;
+    for (const old of game.units) if (old.owner === c && old.isSummon) old.alive = false;
+    const count = unit === 'ally_wolf' ? Math.min(2, s.count) : s.count;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
       const u = game.spawnUnit(unit, c.x + Math.cos(a) * 1.8, c.z + Math.sin(a) * 1.8, {
-        team: 'player', owner: c, ttl: s.duration,
+        team: 'player', owner: c, ttl: unit === 'ally_wolf' ? Math.min(12, s.duration) : s.duration,
       });
-      u.maxHp = u.hp = Math.round(c.maxHp * (unit === 'ally_wolf' ? 0.6 : 0.35));
-      u.atk = c.atk * (unit === 'ally_wolf' ? 0.9 : 0.6);
-      u.def = c.def;
+      u.isSummon = true;
+      u.maxHp = u.hp = Math.round(c.maxHp * (unit === 'ally_wolf' ? 0.24 : 0.23));
+      u.atk = c.atk * (unit === 'ally_wolf' ? 0.24 : 0.28);
+      u.def = c.def * 0.4;
       game.fx.burst(u.x, u.z, s.color, 14, { speed: 3, up: 4 });
     }
     return true;
@@ -114,7 +117,7 @@ const HANDLERS = {
 
 export const SkillSystem = {
   cast(game, caster, skillId, tx, tz) {
-    const s = SKILLS[skillId];
+    const s = effectiveSkill(caster.save, skillId);
     if (!s) return false;
     const h = HANDLERS[s.type];
     if (!h) { console.warn('Bilinmeyen yetenek tipi', s.type); return false; }
@@ -133,7 +136,7 @@ export const SkillSystem = {
       for (const u of Combat.unitsInRadius(game, c.x, c.z, d.radius, c.team)) {
         if (d.hit.has(u)) continue;
         d.hit.add(u);
-        Combat.damage(game, c, u, d.dmg);
+        Combat.damage(game, c, u, d.dmg, { echo: d.echo });
         Combat.applyEffects(game, c, u, d.effects);
       }
     }

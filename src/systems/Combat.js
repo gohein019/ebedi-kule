@@ -1,5 +1,5 @@
 // Hasar, iyileştirme ve durum efektleri — tek merkez.
-import { hex } from '../core/math.js';
+import { angleTo, dist, hex } from '../core/math.js';
 
 export const Combat = {
   /**
@@ -20,9 +20,21 @@ export const Combat = {
     let amount = raw * (src ? src.mod('atkMult') : 1);
     let crit = false;
     if (src && src.crit && !opts.noCrit && Math.random() < src.crit) { amount *= 1.8; crit = true; }
-    const red = tgt.def / (tgt.def + 60);
+    const defense = tgt.def * (tgt.exposedUntil > now ? 0.74 : 1);
+    const red = defense / (defense + 60);
     amount *= (1 - red) * (1 - tgt.mod('dmgReduce'));
     amount = Math.max(1, amount * (0.92 + Math.random() * 0.16));
+    if (tgt.invulnerableUntil > now) amount *= 0.25;
+    if (tgt.def_?.tactic === 'guard' && src && !opts.secondary && !(tgt.exposedUntil > now)) {
+      const a = angleTo(tgt.x, tgt.z, src.x, src.z) - tgt.facing;
+      if (Math.cos(a) > 0.45 && tgt.windup <= 0) amount *= 0.58;
+    }
+    if (tgt.isBoss && src?.owner) {
+      const left = tgt.maxHp * 0.35 - (tgt.allyDamage || 0);
+      amount = Math.min(amount * 0.45, left, Math.max(0, tgt.hp - 1));
+      if (amount <= 0) return 0;
+      tgt.allyDamage = (tgt.allyDamage || 0) + amount;
+    }
 
     if (tgt.shield > 0) {
       const absorbed = Math.min(tgt.shield, amount);
@@ -42,6 +54,11 @@ export const Combat = {
       if (ls > 0) this.heal(game, src, amount * ls, true);
     }
     tgt.onDamaged?.(game, src, amount);
+    if (tgt.armorMemory?.trait === 'ward' && amount > tgt.maxHp * 0.10 && !(tgt.wardUntil > now) && tgt.hp > 0) {
+      tgt.wardUntil = now + 15;
+      tgt.addBuff('memoryWard', 4, { shield: 0.095 }, now, 0xd7b79d);
+      game.fx.ring(tgt.x, tgt.z, 1.5, 0xd7b79d, 0.4);
+    }
     if (tgt === game.player) game.renderer.addShake(Math.min(0.35, amount / tgt.maxHp * 2));
 
     if (tgt.hp <= 0) {
@@ -49,7 +66,52 @@ export const Combat = {
       tgt.alive = false;
       game.onDeath(tgt, src);
     }
+    if (opts.echo && src?.save && !(src.echoUntil > now)) {
+      src.echoUntil = now + 7;
+      const { x, z } = tgt;
+      const radius = 2.35, color = 0xb5baff;
+      game.fx.zone({ x, z, r: radius, delay: 0.65, color, team: src.team, onTick: () => {
+        if (!src.alive) return;
+        for (const u of this.unitsInRadius(game, x, z, radius, src.team)) {
+          this.damage(game, src, u, src.atk * 0.42, { secondary: true, noCrit: true });
+        }
+        game.fx.ring(x, z, radius, color, 0.38);
+      } });
+    }
+    if (src?.save && tgt.team === 'enemy' && !opts.secondary) this.memoryHit(game, src, tgt);
     return amount;
+  },
+
+  memoryHit(game, source, target) {
+    const weapon = source.weaponMemory;
+    const effects = new Set(weapon?.attributes || []);
+    if (weapon?.trait) effects.add(weapon.trait);
+    if (source.charmMemory?.trait === 'pulse') effects.add('pulse');
+    if (effects.size === 0) return;
+    if (effects.has('pierce') && !(source.pierceUntil > game.time)) {
+      source.pierceUntil = game.time + 3;
+      this.memoryArc(game, source, target, 0.29, 0xd0e9d1);
+    }
+    source.memoryHits = ((source.memoryHits || 0) + 1) % 3;
+    if (source.memoryHits !== 0) return;
+    if (effects.has('ember') && target.alive) {
+      this.applyEffects(game, source, target, { dot: { dmg: 0.095, dur: 2 } });
+      game.fx.burst(target.x, target.z, 0xff8e49, 10, { life: 0.42, speed: 2 });
+    }
+    if (effects.has('frost') && target.alive) this.applyEffects(game, source, target, { slow: { pct: 0.25, dur: 2 } });
+    if (effects.has('fracture') && target.alive) {
+      target.exposedUntil = game.time + 3;
+      game.fx.float(target.x, target.z, 'Zırh çatladı', '#f9b7a0', 12);
+    }
+    if (effects.has('storm') || effects.has('pulse')) this.memoryArc(game, source, target, 0.38, 0xffdf78);
+  },
+
+  memoryArc(game, source, target, ratio, color) {
+    const next = game.units.find(u => u.alive && u.team !== source.team && u !== target &&
+      u.targetable !== false && dist(u.x, u.z, target.x, target.z) <= 4);
+    if (!next) return;
+    this.damage(game, source, next, source.atk * ratio, { secondary: true, noCrit: true });
+    game.fx.ring(next.x, next.z, 1.1, color, 0.28);
   },
 
   heal(game, tgt, amount, quiet = false) {
@@ -75,7 +137,9 @@ export const Combat = {
       tgt.status.slowUntil = Math.max(tgt.status.slowUntil, now + effects.slow.dur);
     }
     if (effects.dot && src) {
-      tgt.status.dots.push({ src, dps: src.atk * effects.dot.dmg, until: now + effects.dot.dur, next: now + 0.5 });
+      const existing = tgt.status.dots.find(dot => dot.src === src && dot.dps === src.atk * effects.dot.dmg);
+      if (existing) existing.until = now + effects.dot.dur;
+      else tgt.status.dots.push({ src, dps: src.atk * effects.dot.dmg, until: now + effects.dot.dur, next: now + 0.5 });
     }
   },
 
@@ -86,7 +150,7 @@ export const Combat = {
     for (const d of e.status.dots) {
       if (now >= d.next && now <= d.until) {
         d.next += 0.5;
-        this.damage(game, d.src, e, d.dps * 0.5, { noCrit: true, color: '#b6ff6a' });
+        this.damage(game, d.src, e, d.dps * 0.5, { noCrit: true, secondary: true, color: '#ffc888' });
       }
     }
     e.status.dots = e.status.dots.filter((d) => d.until > now);

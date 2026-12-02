@@ -1,28 +1,33 @@
 # Ebedi Kule
 
-MOBA bakış açılı fantastik kule tırmanışı RPG prototipi. Harici paket bağımlılığı yoktur — yalnızca yerleşik Node.js (`http` + RFC 6455 WebSocket) ile çalışır.
+Eğik kamerayla oynanan fantastik kule tırmanışı. Kule Yankıları sürümü düşman ganimetini, karaktere bağlı Hafızaları, yetenek değişimlerini ve ortak karşılaşmaları ekler.
 
-## Kendi Bilgisayarında Çalıştırma
+## Başlat
 
-```bash
-node server.mjs
+Node.js 22 veya üzeri ile proje klasöründe:
+
+```sh
+npm start
 ```
 
-Ardından tarayıcıda `http://localhost:3000` adresini aç.
+Tarayıcıda [localhost:3000](http://localhost:3000) adresini aç. Harici paket kurulumu gerekmez.
 
-## Arkadaşınla Oynama Yöntemleri
+## İlk tırmanış
 
-### 1. Hızlı Geçici Link (Ücretsiz, Hesapsız — Cloudflare Tunnel)
-Kendi bilgisayarında `node server.mjs` çalışırken ikinci bir terminalde:
+- **Sağ tık** ile yürü ve bir düşman seç. **QWER** yetenek, **1/2** iksir, **F** etkileşim, **I** Hafıza ve yetenek ekranı, **C** meslek ağacı.
+- 1. katta ilk düşenden çıkan ışığın üzerinden geç ve **I → Kuşan** ile silahı tak. Topladığın Hatıra Özü ile bir yeteneği en fazla üçüncü kademeye getir veya davranışını bir İz ile değiştir. **Kor İzi**, Okçu ve Korucu’nun Q yeteneğini **Ateşli Ok** yapar. Mort’Vael yenildiğinde açılan **Çan Yankısı**, yeteneğin değdiği yerde gecikmeli alan hasarı oluşturur.
+- Kat sonlarında 5. katta miniboss, 10. katta ana boss vardır. 5. kat sığınağında **Neris** taş satar ve ilk taşı hediye eder. Nitelik taşı seçtiğin silah Hafızasına işlenir. **Yolcuların Ocağı** bir Öncü, Nişancı veya Şifacıyı partiye alır.
+- Yıldız bölgesinde Av katlarında işaretli Seçkinleri, Geçit Baskını katlarında muhafız ve alarma geçen düşmanları yen. Farklı katlarda sunak, sandık veya bir önceki tırmanıştan kalan yankıyla karşılaşabilirsin.
+- Tarayıcıdaki eski kayıt yeni sürüme taşınır. Kayıt, oyuna girdiğin adres ve tarayıcı profiline bağlıdır.
 
-```bash
-npx cloudflared tunnel --url http://localhost:3000
+## Arkadaşınla oyna
+
+İkiniz aynı sunucu adresini açın ve ana menüye **aynı parti kodunu** girin. Yeni karakterlerle 1. kattan başlayabilir veya aynı açılmış katta buluşabilirsiniz. Oda kodu boşsa 1–40 solo oynanır, 40. kat sığınağı ve 41+ katlar açık odaları kullanır.
+
+Özel partilerde ve açık savaş odalarında düşman canı, saldırı alanları, mermiler ve geçit sunucunun ortak oyun durumundan gelir. Ganimet karaktere aittir. Düşman seçmek, eşya kuşanmak ve yetenek geliştirmek için aynı kontrolleri kullan. Tüccarlar ve meslek değişimi için sığınağa uğra.
+
+Aynı yerel ağdan oyuna girmek için sunucuyu çalıştıran bilgisayarın yerel adresi ve 3000 numaralı bağlantı noktasını kullan. Çevrimiçi barındırma için `Dockerfile` ve `render.yaml` mevcut.
+
+```sh
+npm test
 ```
-
-Çıkan `https://....trycloudflare.com` adresini arkadaşına gönder. İkiniz de aynı linke girdiğinizde **40. Kat Açık Lobisi** (`⚙️ Test → 🌐 40 Açık Lobi`) ve **41+ katlarda** birbirinizi canlı görür ve sohbet edebilirsiniz.
-
-### 2. 7/24 Kalıcı Ücretsiz Sunucu (Render / Railway)
-Projede `render.yaml` ve `Dockerfile` hazırdır:
-1. Bu klasörü bir GitHub deposuna yükle.
-2. Render.com → **New + → Blueprint** (veya **Web Service**) seçip depoyu bağla (`Start Command: node server.mjs`).
-3. Verilen `https://ebedi-kule.onrender.com` linkini arkadaşına gönder.
