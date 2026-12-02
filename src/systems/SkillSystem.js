@@ -91,6 +91,13 @@ const HANDLERS = {
   buff(game, c, s) {
     if (s.duration) c.addBuff(s.name, s.duration, s.mods, game.time, s.color);
     if (s.heal) Combat.heal(game, c, c.maxHp * s.heal);
+    if (s.allyHeal) {
+      for (const ally of game.units) {
+        if (ally !== c && ally.alive && ally.save && ally.team === c.team && dist(ally.x, ally.z, c.x, c.z) <= 6) {
+          Combat.heal(game, ally, ally.maxHp * s.allyHeal);
+        }
+      }
+    }
     game.fx.ring(c.x, c.z, 2, s.color, 0.5);
     game.fx.burst(c.x, c.z, s.color, 14, { speed: 2, up: 5, grav: 0, life: 0.8 });
     return true;
