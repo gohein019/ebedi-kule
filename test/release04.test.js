@@ -138,3 +138,11 @@ test('spirit on seviye, tek aktif bonus ve birleşik bekleme sınırı kullanır
   assert.equal(gearEffects(s).haste,0);assert.ok(gearEffects(s).drop>0);
   assert.deepEqual(migrateSave(s),s);
 });
+
+import { hudPreferences } from '../src/ui/HudLayout.js';
+test('HUD kişi tercihlerini doğrular, yüzde 75 ile başlar ve panelleri ayrı saklar', () => {
+  assert.equal(hudPreferences().scale,75);
+  const p=hudPreferences({scale:200,panels:{map:'closed',bar:'small',chat:'other'},hidden:true});
+  assert.equal(p.scale,110); assert.equal(p.panels.map,'closed'); assert.equal(p.panels.bar,'small');
+  assert.equal(p.panels.chat,'open');assert.ok(p.hidden);
+});

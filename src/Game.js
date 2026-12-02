@@ -178,6 +178,7 @@ export class Game {
 
     this.input.on('keydown', ({ key }) => {
       if (this.mode === 'title') return;
+      if (!this.anyModalOpen() && this.hud.layout.shortcut(key)) return;
       if (key === 'i') {
         if (this.adventureModal.isOpen) this.adventureModal.close();
         else this.adventureModal.open();

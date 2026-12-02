@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { BUFF_NAMES } from '../world/FloorRules.js';
 import { COMPANIONS } from '../data/adventure.js';
+import { HudLayout } from './HudLayout.js';
 import { masteryThreshold } from '../systems/Mastery.js';
 import { effectiveSkill } from '../systems/Adventure.js';
 import { availableAdvancements } from '../data/classes.js';
@@ -29,6 +30,7 @@ export class HUD {
     this.toastTimer = null;
     this.bannerTimer = null;
 
+    this.layout = new HudLayout(this.root);
     this.bindStatic();
   }
 
@@ -77,6 +79,7 @@ export class HUD {
 
   focusChat() {
     if (this.chatBox.classList.contains('hidden')) return false;
+    this.layout.reveal('chat');
     this.chatInput.focus();
     return true;
   }
@@ -142,6 +145,7 @@ export class HUD {
   }
 
   addChat(name, text, cls = '') {
+    if (cls !== 'sys') this.layout.message();
     const row = document.createElement('div');
     row.className = 'chat-row ' + cls;
     row.innerHTML = cls === 'sys'
@@ -242,7 +246,7 @@ export class HUD {
     treeBtn.classList.toggle('pulse', adv.length > 0);
     document.getElementById('adv-badge').classList.toggle('hidden', adv.length === 0);
 
-    this.drawMinimap();
+    if (this.layout.visible('map')) this.drawMinimap();
   }
 
   drawMinimap() {
