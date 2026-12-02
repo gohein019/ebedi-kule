@@ -491,3 +491,7 @@ button, input { font-family: inherit; color: inherit; }
 .forge-weapon { border: 1px solid #574934; border-radius: 6px; margin-bottom: 10px; padding: 5px; }
 .tree-diagram { overflow: auto; }
 .tier-row[data-tier="3"] .tier-group { flex-wrap: wrap; }
+
+.save-tools { display: flex; gap: .5rem; justify-content: center; }
+#save-status { color: #d6c69d; font-size: .85rem; }
+#save-status:empty { display: none; }

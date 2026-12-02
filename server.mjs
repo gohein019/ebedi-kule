@@ -6,6 +6,7 @@
 //    odalarını gerçek zamanlı senkronize eder.
 // ─────────────────────────────────────────────────────────────
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +30,7 @@ const MIME = {
 };
 
 const PUBLIC_FILES = new Set(['index.html', 'styles.css']);
+const staticCache = new Map();
 const server = http.createServer((req, res) => {
   let urlPath;
   try { urlPath = decodeURIComponent((req.url || '/').split('?')[0]); }
@@ -41,12 +43,27 @@ const server = http.createServer((req, res) => {
     res.end('Not found');
     return;
   }
-  fs.readFile(filePath, (err, buf) => {
+  function serve(asset) {
+    const compress = asset.gzip && /(?:^|,)\s*gzip(?:\s*;\s*q=(?!0(?:\.0*)?(?:,|$))[0-9.]+)?\s*(?:,|$)/i.test(req.headers['accept-encoding'] || '');
+    const etag = compress ? asset.gzipTag : asset.tag;
+    const headers = { 'Content-Type': asset.type, 'Cache-Control': asset.cache, ETag: etag, Vary: 'Accept-Encoding' };
+    if (compress) headers['Content-Encoding'] = 'gzip';
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+    const body = compress ? asset.gzip : asset.raw;
+    res.writeHead(200, { ...headers, 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
+  const cached = staticCache.get(allowed);
+  if (cached) return serve(cached);
+  fs.readFile(filePath, (err, raw) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
-    const ext = path.extname(filePath).toLowerCase();
-    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' };
-    res.writeHead(200, headers);
-    res.end(buf);
+    const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+    const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 20);
+    const gzip = /text|javascript|json|svg/.test(type) && raw.length > 750 ? gzipSync(raw) : null;
+    const asset = { type, raw, gzip, tag: `"${hash}"`, gzipTag: `"${hash}-gz"`,
+      cache: allowed.startsWith('assets/') ? 'public, max-age=3600' : 'no-cache' };
+    staticCache.set(allowed, asset);
+    serve(asset);
   });
 });
 
@@ -57,6 +74,7 @@ const clients = new Map(); // id -> { socket, room, state }
 const battles = new Map();
 let lastTick = performance.now(), elapsed = 0, frameBudget = 0;
 const step = 1 / 30;
+let windowStart = performance.now(), steps = 0, runtime = 0, peak = 0, frames = 0, bytes = 0;
 const tick = setInterval(() => {
   const now = performance.now();
   elapsed = Math.min(0.14, elapsed + (now - lastTick) / 1000);
@@ -67,6 +85,7 @@ const tick = setInterval(() => {
     frameBudget += 12;
     const publish = frameBudget >= 30 && i === count - 1;
     if (publish) frameBudget %= 30;
+    const started = performance.now();
     for (const [name, battle] of battles) {
       try {
         if (!battle.tick(step, publish)) battles.delete(name);
@@ -77,6 +96,18 @@ const tick = setInterval(() => {
         }
       }
     }
+    if (battles.size) {
+      const ms = performance.now() - started;
+      steps++;
+      runtime += ms;
+      peak = Math.max(peak, ms);
+    }
+  }
+  if (now - windowStart >= 30000) {
+    if (steps) console.info('Savaş ölçümü', { rooms: battles.size, tickMs: +(runtime / steps).toFixed(2),
+      peakMs: +peak.toFixed(2), budgetMs: +(1000 * step).toFixed(2), frames, bytesPerFrame: Math.round(bytes / (frames || 1)) });
+    steps = runtime = peak = frames = bytes = 0;
+    windowStart = now;
   }
 }, 1000 / 30);
 tick.unref();
@@ -85,6 +116,7 @@ function wsSend(sock, obj) {
   if (sock.destroyed) return false;
   const payload = Buffer.from(JSON.stringify(obj), 'utf8');
   const len = payload.length;
+  if (obj.t === 'battleFrame' || obj.t === 'battleState') { frames++; bytes += len; }
   let head;
   if (len < 126) { head = Buffer.from([0x81, len]); }
   else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 126; head.writeUInt16BE(len, 2); }

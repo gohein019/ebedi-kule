@@ -32,3 +32,14 @@ test('demirci iki kaynağı birlikte alır ve +30 sınırını korur', () => {
   assert.equal(buyUpgrade(s,'weaponLv'),false);
   assert.equal(migrateSave({...s,version:3}).version,4);
 });
+
+import { exportSave, parseBackup, restoreBackup } from '../src/core/Save.js';
+test('kayıt aktarımı karakteri korur, yabancı dosyayı reddeder ve önceki kaydı yedekler', () => {
+  const s = newSave('Aktarım');
+  assert.deepEqual(parseBackup(exportSave(s)),s);
+  assert.throws(() => parseBackup('{}'));
+  const db = new Map([['kule_save_v1', 'önceki']]);
+  restoreBackup(s, { getItem:k=>db.get(k), setItem:(k,v)=>db.set(k,v) });
+  assert.equal(db.get('kule_save_v1_onceki'),'önceki');
+  assert.equal(JSON.parse(db.get('kule_save_v1')).characterId,s.characterId);
+});

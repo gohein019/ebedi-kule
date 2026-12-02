@@ -172,13 +172,14 @@ export class HUD {
         : `🗡️ TEK OYUNCULU (${g.floor}/${SINGLEPLAYER_CAP})`;
       modeEl.className = 'mode-pill ' + (mp ? 'mp' : 'sp');
       const left = g.level.portal.active ? 0 : g.remainingEnemies();
-      objEl.textContent = mp && !g.net.battleReady ? 'Ortak karşılaşmaya bağlanılıyor…' : left > 0
+      objEl.textContent = mp && !g.net.battleReady ? 'Sunucuya bağlanılıyor · Sunucu uyanıyorsa yaklaşık bir dakika sürebilir…' : left > 0
         ? (g.boss && g.boss.alive ? `${isMainBossFloor(g.floor) ? 'Ana Boss' : 'Miniboss'} · ${g.boss.name}${g.boss.hp < g.boss.maxHp * 0.5 ? ' · İkinci faz' : ''}` : g.floorGoal === 'bounty' ? `Av · İşaretli Seçkinler: ${left}`
           : g.floorGoal === 'escort' ? `Geçit Baskını · Muhafız ve peşindeki düşmanlar: ${left}` : `Kalan Düşman: ${left}`)
         : `✓ Kat temizlendi! Kuzeydeki geçide ilerle`;
       this.chatBox.classList.toggle('hidden', !mp);
     }
 
+    if (g.mode === 'hub' && g.net.room && !g.net.connected) modeEl.textContent = 'Sunucuya bağlanılıyor · Sunucu uyanıyor olabilir…';
     if (g.net.room && g.net.ping != null) modeEl.textContent += ` · ${Math.round(g.net.ping)} ms`;
     const event = document.getElementById('adventure-event');
     const activeEvent = g.floorEvent && !g.floorEvent.used && !s.eventClaims.includes(g.floor) && !g.level.portal.active;

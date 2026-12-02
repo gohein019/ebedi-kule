@@ -77,3 +77,22 @@ export function writeSave(save) {
 }
 
 export function clearSave() { localStorage.removeItem(KEY); }
+
+export function exportSave(save) {
+  return JSON.stringify({ game: 'ebedi-kule', format: 1, save: migrateSave(save) }, null, 2);
+}
+
+export function parseBackup(text) {
+  const file = JSON.parse(text);
+  const s = file?.game === 'ebedi-kule' && file.format === 1 ? file.save : null;
+  if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > 4 ||
+      typeof s.name !== 'string' || !Number.isSafeInteger(s.level) || s.level < 1 ||
+      !Number.isSafeInteger(s.floor) || s.floor < 1) throw Error('Geçerli bir Ebedi Kule kaydı seç.');
+  return migrateSave(s);
+}
+
+export function restoreBackup(save, storage = localStorage) {
+  const previous = storage.getItem(KEY);
+  if (previous) storage.setItem(KEY + '_onceki', previous);
+  storage.setItem(KEY, JSON.stringify(save));
+}

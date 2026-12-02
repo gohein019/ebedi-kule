@@ -27,6 +27,12 @@
         <input id="party-code" type="text" maxlength="12" autocomplete="off" placeholder="Arkadaşınla aynı kodu yaz">
         <button id="btn-continue" class="btn-primary hidden"></button>
         <button id="btn-new-game" class="btn-primary">🗡️ Kuleye Adım At (Yeni Oyun)</button>
+        <div class="save-tools">
+          <button id="export-save" class="btn-ghost">Kaydı dışa aktar</button>
+          <button id="import-save" class="btn-ghost">Kaydı içe aktar</button>
+          <input id="save-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div id="save-status" role="status"></div>
         <button id="btn-reset-save" class="btn-ghost hidden">Kaydı Sıfırla</button>
       </div>
 

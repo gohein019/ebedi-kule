@@ -9,7 +9,7 @@
 import { Renderer } from './core/Renderer.js';
 import { Camera } from './core/Camera.js';
 import { Input } from './core/Input.js';
-import { loadSave, newSave, writeSave, clearSave } from './core/Save.js';
+import { loadSave, newSave, writeSave, clearSave, exportSave, parseBackup, restoreBackup } from './core/Save.js';
 import { dist, rand, hex } from './core/math.js';
 import { CLASSES, availableAdvancements, canChangeClass } from './data/classes.js';
 import { isBossFloor, isMainBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
@@ -73,6 +73,32 @@ export class Game {
     const existing = loadSave();
     const party = document.getElementById('party-code');
     const selectParty = () => { this.net.party = party.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); };
+
+    const exportButton = document.getElementById('export-save');
+    exportButton.disabled = !existing;
+    exportButton.onclick = () => {
+      const url = URL.createObjectURL(new Blob([exportSave(existing)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'ebedi-kule-kayit.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    const fileInput = document.getElementById('save-file');
+    document.getElementById('import-save').onclick = () => fileInput.click();
+    fileInput.onchange = async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      try {
+        const incoming = parseBackup(await file.text());
+        if (existing && !confirm(`${incoming.name} (Sv.${incoming.level}) yüklensin mi? Mevcut kaydının bir kopyası bu tarayıcıda saklanacak.`)) return;
+        restoreBackup(incoming);
+        this.setupTitleScreen();
+        document.getElementById('save-status').textContent = 'Kayıt yüklendi. Devam Et ile kuleye gir.';
+      } catch {
+        document.getElementById('save-status').textContent = 'Kayıt yüklenemedi. Dosyayı ve tarayıcı depolama alanını kontrol et.';
+      } finally { fileInput.value = ''; }
+    };
 
     if (existing) {
       const cls = CLASSES[existing.classId] || CLASSES.novice;
