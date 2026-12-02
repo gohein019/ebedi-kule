@@ -1,9 +1,9 @@
 export const TIERS = ['Çırak', 'İşlenmiş', 'Yadigâr', 'Kadim', 'Efsanevi'];
 export const TIER_COLORS = ['#d9dddf', '#84d6a5', '#7cbfff', '#c29bf4', '#ffc46b'];
 export const RANKS = {
-  normal: { name: 'Sıradan', hp: 1, atk: 1, reward: 1, loot: 0.16, color: 0xbac1ca },
-  veteran: { name: 'Kıdemli', hp: 1.35, atk: 1.12, reward: 1.45, loot: 0.4, color: 0x74baff },
-  elite: { name: 'Seçkin', hp: 1.75, atk: 1.25, reward: 1.9, loot: 0.8, color: 0xd79bff },
+  normal: { name: 'Sıradan', hp: 1, atk: 1, reward: 1, loot: 0.055, color: 0xbac1ca },
+  veteran: { name: 'Kıdemli', hp: 1.35, atk: 1.12, reward: 1.45, loot: 0.14, color: 0x74baff },
+  elite: { name: 'Seçkin', hp: 1.75, atk: 1.25, reward: 1.9, loot: 0.31, color: 0xd79bff },
 };
 
 export const MEMORIES = {
@@ -27,6 +27,7 @@ export const ATTRIBUTES = {
   ember: { name: 'Kor', color: 0xff8e49, note: 'Her üçüncü isabet iki saniyelik yanma uygular.' },
   frost: { name: 'Ayaz', color: 0x93dfff, note: 'Her üçüncü isabet hedefi yavaşlatır.' },
   storm: { name: 'Şimşek', color: 0xffdf78, note: 'Her üçüncü isabet yakındaki bir hedefe sıçrar.' },
+  leech: { name: 'Kan Mührü', color: 0xf296a5, note: 'Her üçüncü isabet can yeniler.' },
   fracture: { name: 'Çatlak', color: 0xf9b7a0, note: 'Her üçüncü isabet kısa süre zırhı azaltır.' },
 };
 
@@ -65,7 +66,7 @@ export function memoryReward({ floor, biome, rank, enemy, boss, first, starter, 
   if (boss && first) {
     return { template: SIGNATURES[floor] || (floor % 20 === 0 ? 'telescope' : 'star_hook'), tier: floor % 10 === 0 ? 3 : 2 };
   }
-  if (rng() >= (boss ? 0.76 : RANKS[rank || 'normal'].loot)) return null;
+  if (rng() >= (boss ? 0.37 : RANKS[rank || 'normal'].loot)) return null;
   const pool = POOLS[biome] || POOLS.astral;
   const familyDrop = FAMILY_DROPS[enemy];
   const template = familyDrop && rng() < 0.65 ? familyDrop : pool[Math.floor(rng() * pool.length)];

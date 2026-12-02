@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BattleRoom } from './src/server/BattleRoom.js';
+import { writeBattleFrame } from './src/net/BattleWire.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -54,15 +55,25 @@ const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 let NEXT_ID = 1;
 const clients = new Map(); // id -> { socket, room, state }
 const battles = new Map();
-let steps = 0;
+let lastTick = performance.now(), elapsed = 0, frameBudget = 0;
+const step = 1 / 30;
 const tick = setInterval(() => {
-  const publish = ++steps % 3 === 0;
-  for (const [name, battle] of battles) if (!battle.tick(1 / 30, publish)) battles.delete(name);
+  const now = performance.now();
+  elapsed = Math.min(0.14, elapsed + (now - lastTick) / 1000);
+  lastTick = now;
+  const count = Math.floor(elapsed / step);
+  elapsed -= count * step;
+  for (let i = 0; i < count; i++) {
+    frameBudget += 12;
+    const publish = frameBudget >= 30 && i === count - 1;
+    if (publish) frameBudget %= 30;
+    for (const [name, battle] of battles) if (!battle.tick(step, publish)) battles.delete(name);
+  }
 }, 1000 / 30);
 tick.unref();
 
 function wsSend(sock, obj) {
-  if (sock.destroyed) return;
+  if (sock.destroyed) return false;
   const payload = Buffer.from(JSON.stringify(obj), 'utf8');
   const len = payload.length;
   let head;
@@ -70,8 +81,20 @@ function wsSend(sock, obj) {
   else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 126; head.writeUInt16BE(len, 2); }
   else if (len <= MAX_FRAME_BYTES) {
     head = Buffer.alloc(10); head[0] = 0x81; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2);
-  } else { return; }
+  } else { return false; }
   sock.write(Buffer.concat([head, payload]));
+  return true;
+}
+
+function sendBattle(c, message, save) {
+  if (message.t !== 'battleState') return wsSend(c.socket, message);
+  // Yavaş bağlantıda eski kareleri kuyruğa koyma. Bir sonraki kare en güncel dünyayı taşır.
+  if (c.socket.writableLength > 16_384) return false;
+  if (!c.wire) return wsSend(c.socket, message.progress ? { ...message, save } : message);
+  const { frame, catalog } = writeBattleFrame(message, c.catalog);
+  if (!wsSend(c.socket, frame)) return false;
+  c.catalog = catalog;
+  return true;
 }
 
 function broadcastRoom(room, obj, exceptId = null) {
@@ -83,6 +106,7 @@ function broadcastRoom(room, obj, exceptId = null) {
 
 server.on('upgrade', (req, socket) => {
   if ((req.url || '').split('?')[0] !== '/ws') { socket.destroy(); return; }
+  socket.setNoDelay(true);
   const key = req.headers['sec-websocket-key'];
   if (!key) { socket.destroy(); return; }
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -143,6 +167,9 @@ server.on('upgrade', (req, socket) => {
 
 function onClientMessage(c, m) {
   switch (m.t) {
+    case 'ping':
+      if (Number.isFinite(m.at)) wsSend(c.socket, { t: 'pong', at: m.at });
+      break;
     case 'join': {
       const room = typeof m.room === 'string' ? m.room : '';
       const match = /^(?:party:([A-Z0-9]{1,12}):)?(floor|hub):([0-9]{1,4})$/.exec(room);
@@ -165,7 +192,9 @@ function onClientMessage(c, m) {
           battle = new BattleRoom(room, floor);
           battles.set(room, battle);
         }
-        if (!battle.join(c.id, m.resumeKey, m.save, (payload) => wsSend(c.socket, payload))) {
+        c.wire = m.wire === 1;
+        c.catalog = new Map();
+        if (!battle.join(c.id, m.resumeKey, m.save, (payload, save) => sendBattle(c, payload, save))) {
           wsSend(c.socket, { t: 'battleToast', room, text: 'Bu karşılaşmaya katılamadın. Parti dolu veya başka sekmede açık.' });
         }
         break;
@@ -181,7 +210,7 @@ function onClientMessage(c, m) {
     case 'leave': {
       const prev = c.room;
       c.room = null;
-      if (prev) broadcastRoom(prev, { t: 'left', id: c.id }, c.id);
+      if (prev) { battles.get(prev)?.leave(c.id); broadcastRoom(prev, { t: 'left', id: c.id }, c.id); }
       break;
     }
     case 'battleCommand': {

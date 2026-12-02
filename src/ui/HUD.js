@@ -93,7 +93,7 @@ export class HUD {
            <span class="s-cd"></span>
            <div class="s-tip"><b>${sk.name}</b><small>${Number(sk.cd.toFixed(1))} sn · ${sk.mana} Mana</small><p>${sk.desc}</p></div>`
         : `<span class="s-ico">🔒</span><span class="s-key">${slot}</span>
-           <div class="s-tip"><b>Kilitli Yetenek</b><p>Sv.10'da meslek seçtiğinde açılır.</p></div>`;
+           <div class="s-tip"><b>Boş Yuva</b><p>I → Yetenekler bölümünden bir yetenek tak.</p></div>`;
       if (sk) {
         btn.onclick = () => {
           const w = this.game.renderer.toWorld(this.game.input.mouse.sx, this.game.input.mouse.sy);
@@ -177,6 +177,7 @@ export class HUD {
       this.chatBox.classList.toggle('hidden', !mp);
     }
 
+    if (g.net.room && g.net.ping != null) modeEl.textContent += ` · ${Math.round(g.net.ping)} ms`;
     const event = document.getElementById('adventure-event');
     const activeEvent = g.floorEvent && !g.floorEvent.used && !s.eventClaims.includes(g.floor) && !g.level.portal.active;
     event.classList.toggle('hidden', !activeEvent);

@@ -1,3 +1,4 @@
+import { drawPixelActor } from './PixelActors.js';
 // ─────────────────────────────────────────────────────────────
 //  MODELLER — prosedürel vektör karakterler (asset gerektirmez)
 //  Her şekil: draw(ctx, renderer, entity, time)
@@ -22,6 +23,10 @@ export const CLASS_LOOKS = {
   assassin:     { body: 0x1c2833, hat: 'hood', weapon: 'dagger', mask: true, eyes: 0xff5555, cape: 0x111111 },
   high_priest:  { body: 0xfffbe8, hat: 'crown', halo: true, weapon: 'staff', orb: 0xfff3a0, robe: true, trim: 0xd4ac0d },
   druid:        { body: 0x5d7c2f, hat: 'antlers', weapon: 'staff', orb: 0x9be36a, robe: true },
+  wayfarer:     { body: 0x397a73, cape: 0x77505d, hat: 'hood', weapon: 'sword', trim: 0xf1ba78 },
+  bastion:      { body: 0x626d87, cape: 0x63604e, hat: 'helmet', weapon: 'mace', shield: 0xa48152, trim: 0xffd889, plated: true },
+  starweaver:   { body: 0x6d5799, cape: 0x55476f, robe: true, hat: 'crown', weapon: 'staff', orb: 0xe5b5ff, trim: 0xdd9ccb },
+
 };
 
 // Düşman görünümleri (humanoid/skeleton olanlar için)
@@ -58,6 +63,7 @@ const SKIN = 0xf1c27d;
 
 // ── ana dağıtıcı ────────────────────────────────────────────
 export function drawEntity(ctx, R, e, t) {
+  if (e.shape === 'humanoid' && e.team !== 'enemy' && !e.isBoss) return drawPixelActor(ctx, R, e, t);
   const fn = SHAPES[e.shape] || SHAPES.humanoid;
   const p = R.toScreen(e.x, e.z, e.lift || 0);
   const k = R.S * (e.scale || 1);

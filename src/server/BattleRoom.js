@@ -24,11 +24,13 @@ const unitView = (u) => ({
   buffs: u.buffs?.map(({ color }) => ({ color })),
 });
 const projectileView = p => ({
-  x: p.x, z: p.z, y: p.y, color: p.color, size: p.size, trail: p.trail,
+  id: p.id, vx: p.vx, vz: p.vz, x: p.x, z: p.z, y: p.y, color: p.color, size: p.size, trail: p.trail,
 });
 const actorView = (p) => ({
   ...unitView(p), name: p.save.name, level: p.save.level, classId: p.save.classId,
   mp: p.mp, maxMp: p.maxMp, cds: p.cds, casting: p.casting,
+  moveSpeed: p.speed(p._worldTime), attackReach: p.attackRange(), rooted: p.rooted(p._worldTime),
+  dashActive: !!p.dash, shield: p.shield,
 });
 
 export class BattleRoom {
@@ -48,6 +50,8 @@ export class BattleRoom {
       anyModalOpen: () => false, persist: noop,
       onDeath: (victim, source) => this.onDeath(victim, source),
     });
+    game.fx.burst = noop;
+    game.fx.float = noop;
     game.floorGoal = 'clear';
     game.populateFloor();
     this.game = game;
@@ -114,7 +118,7 @@ export class BattleRoom {
       ...game, player: record.player, save: record.player.save, loot: record.loot, inCombat: game.inCombat,
       remainingEnemies: () => game.remainingEnemies(), onFloorCleared: noop,
       spawnUnit: (...args) => game.spawnUnit(...args), onDeath: game.onDeath,
-      persist: () => { record.dirty = true; },
+      persist: () => { record.progress = true; },
       hud: {
         toast: text => record.send?.({ t: 'battleToast', room: this.room, text }),
         banner: noop, flashSlot: noop,
@@ -143,9 +147,12 @@ export class BattleRoom {
       const p = player.player;
       if (!player.send || p !== owner && dist(p.x, p.z, victim.x, victim.z) > 29) continue;
       const view = this.playerGame(player);
+      const save = p.save;
+      const before = save.memorySerial;
       const reward = Object.create(victim);
       reward.def_ = {};
       Game.prototype.onDeath.call(view, reward);
+      if (before !== save.memorySerial || victim.isBoss) player.dirty = true;
     }
     if (!game.remainingEnemies() && !game.level.portal.active) {
       game.level.portal.active = true;
@@ -168,7 +175,7 @@ export class BattleRoom {
       if (updateLoadout(p.save, message.operation, message.value)) { p.refreshStats(); record.dirty = true; }
       return;
     }
-    if (message.action === 'stop') { p.moveTarget = null; p.attackTarget = null; return; }
+    if (message.action === 'stop') { record.ack = message.serial; p.moveTarget = null; p.attackTarget = null; return; }
     if (message.action === 'potion') { p.usePotion(this.playerGame(record), message.kind); return; }
     if (message.action === 'portal') {
       const portal = game.level.portal;
@@ -176,13 +183,14 @@ export class BattleRoom {
       return;
     }
     if (message.action === 'interact') {
-      activateEvent(this.playerGame(record));
+      if (activateEvent(this.playerGame(record))) record.dirty = true;
       return;
     }
     if (!Number.isFinite(message.x) || !Number.isFinite(message.z)) return;
     const x = Math.min(game.level.W - .5, Math.max(.5, message.x));
     const z = Math.min(game.level.H - .5, Math.max(.5, message.z));
     if (message.action === 'move') {
+      record.ack = message.serial;
       const target = game.units.find(u => u.id === message.target && u.alive && u.team === 'enemy');
       if (target) { p.attackTarget = target; p.moveTarget = null; }
       else { p.moveTarget = { x, z }; p.attackTarget = null; }
@@ -213,31 +221,43 @@ export class BattleRoom {
     const g = this.game;
     g.simulate(dt);
     if (publish) this.seq++;
+    const shared = publish ? this.worldView() : null;
     for (const record of this.players.values()) {
       if (!record.send || record.transferring) continue;
       const view = this.playerGame(record);
+      const before = record.player.save.memorySerial;
       collectLoot(view);
+      if (before !== record.player.save.memorySerial) record.dirty = true;
       record.loot = view.loot;
       if (record.deadUntil && g.time >= record.deadUntil) this.transfer(record, true);
-      else if (publish) this.snapshot(record, this.seq);
+      else if (publish) this.snapshot(record, this.seq, shared);
     }
     return true;
   }
 
-  snapshot(record, seq) {
-    const g = this.game, p = record.player;
+  worldView() {
+    const g = this.game;
     for (const u of g.units) u._worldTime = g.time;
-    const actors = [...this.players.values()].filter(other => other !== record && other.send)
-      .map(other => ({ id: other.id, state: actorView(other.player) }));
-    record.send({
-      t: 'battleState', room: this.room, seq, player: actorView(p), actors,
+    return {
       units: g.units.filter(u => !u.save).map(unitView),
       projectiles: g.projectiles.slice(0, 80).map(projectileView),
       zones: g.fx.zones.slice(0, 42).map(({ x, z, r, color, age, delay, duration }) => ({ x, z, r, color, age, delay, duration })),
       lines: g.fx.lines.slice(0, 24), rings: g.fx.rings.slice(0, 40), slashes: g.fx.slashes.slice(0, 30),
-      portal: g.level.portal.active, goal: g.floorGoal, event: g.floorEvent, drops: record.loot,
-      ...(record.dirty && { save: p.save }),
-    });
-    record.dirty = false;
+      portal: g.level.portal.active, goal: g.floorGoal, event: g.floorEvent,
+    };
+  }
+
+  snapshot(record, seq, shared = this.worldView()) {
+    const p = record.player;
+    const actors = [...this.players.values()].filter(other => other !== record && other.send)
+      .map(other => ({ id: other.id, state: actorView(other.player) }));
+    const fields = ['gold', 'level', 'xp', 'killed', 'essence', 'potions'];
+    const progress = record.progress && Object.fromEntries(fields.map(k => [k, p.save[k]]));
+    const sent = record.send({
+      t: 'battleState', room: this.room, seq, player: { ...actorView(p), ack: record.ack }, actors,
+      ...shared, drops: record.loot,
+      ...(record.dirty ? { save: p.save } : progress ? { progress } : {}),
+    }, p.save);
+    if (sent !== false) record.dirty = record.progress = false;
   }
 }

@@ -184,6 +184,52 @@ export const SKILLS = {
     effects: { slow: { pct: 0.5, dur: 0.6 } }, color: 0x2ecc71,
     desc: 'Geniş bir alanda 6 sn boyunca düşmanları ezer, seni iyileştirir.',
   },
+  silver_cross: {
+    name: 'Gümüş Kesik', icon: '✦', cd: 4, mana: 9, type: 'cone',
+    range: 3.2, angle: 85, dmg: 1.45, color: 0xc9e8db, effects: { slow: { pct: .24, dur: 1.6 } },
+    desc: 'Geniş bir kesi ve kısa yavaşlatma. Birden çok hedefi tutar.',
+  },
+  barbed_arrow: {
+    name: 'Çengelli Ok', icon: '➵', cd: 5, mana: 11, type: 'projectile',
+    speed: 24, range: 13, radius: .48, dmg: 1.65, pierce: false, color: 0x9ee6b3, effects: { root: 1 },
+    desc: 'İlk hedefi kısa süre sabitleyen tek bir ağır ok.',
+  },
+  twin_spark: {
+    name: 'Kuzey Kıvılcımı', icon: '✷', cd: 6, mana: 14, type: 'projectile',
+    speed: 19, range: 12, radius: .42, dmg: 1.48, aoe: 2.25, color: 0x96c3ff,
+    desc: 'İsabet ettiği yerde patlayarak birbirine yakın hedeflere hasar verir.',
+  },
+  rally: {
+    name: 'Yol Azmi', icon: '✚', cd: 12, mana: 18, type: 'buff',
+    duration: 4, heal: .20, allyHeal: .13, color: 0x6ed2a2, mods: { spdMult: 1.18 },
+    desc: 'Yakındaki oyuncuların canını yeniler ve kendi hareket hızını yükseltir.',
+  },
+  iron_circle: {
+    name: 'Demir Çember', icon: '▣', cd: 13, mana: 17, type: 'buff',
+    duration: 5, color: 0xd5b078, mods: { shield: .19, dmgReduce: .12 },
+    desc: 'Kalkan oluşturur ve aldığı hasarı kısa süre azaltır.',
+  },
+  guard_step: {
+    name: 'Siper Adımı', icon: '➜', cd: 9, mana: 13, type: 'dash',
+    distance: 4.8, speed: 23, dmg: .82, radius: 1.25, dir: 'cursor', color: 0xcfdfed, effects: { stun: .55 },
+    desc: 'Kısa bir hamleyle rakiplerin arasından geçer ve çarptıklarını sersemletir.',
+  },
+  snare_trap: {
+    name: 'Tel Kapanı', icon: '◇', cd: 10, mana: 17, type: 'circle',
+    at: 'target', castRange: 10, radius: 2.1, delay: .65, dmg: 1.25, color: 0xe9ba7d, effects: { root: 1.25 },
+    desc: 'Nişan aldığın yerde gecikmeli kapan kurar. Etkilenen düşmanlar yerinde kalır.',
+  },
+  rift_field: {
+    name: 'Yörünge Çatlağı', icon: '◈', cd: 11, mana: 20, type: 'circle',
+    at: 'target', castRange: 10, radius: 2.95, delay: .4, duration: 3.5, tick: .7, dmg: .46, color: 0xbb97ef,
+    effects: { slow: { pct: .34, dur: 1 } }, desc: 'Yarıktaki düşmanlar dalgalarla hasar alır ve yavaşlar.',
+  },
+  starfall: {
+    name: 'Gök Yağmuru', icon: '✧', cd: 22, mana: 28, type: 'circle',
+    at: 'target', castRange: 13, radius: 2.8, delay: .54, repeat: 3, interval: .46, scatter: 1.7, dmg: 1.18, color: 0xf2b9ff,
+    desc: 'Nişan aldığın bölgeye arka arkaya üç yıldız düşürür.',
+  },
+
 };
 
 /** Hub'da / tooltip'te kullanmak için okunabilir özet. */

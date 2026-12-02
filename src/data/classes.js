@@ -28,7 +28,7 @@ export const CLASSES = {
     desc: 'Kuleye adım atan her maceracının ilk hali. Yeteneklerini keşfetmek için 10. seviyeye ulaş.',
     mult: { hp: 1, mp: 1, atk: 1, def: 1, spd: 1 },
     basic: { range: 2.2, rate: 1.0 },
-    skills: { Q: 'power_strike' },
+    skills: { Q: 'power_strike', W: 'iron_circle', E: 'tumble', R: 'war_cry' },
   },
 
   // ── TIER 1 (Lv 10) ─────────────────────────────────────────
@@ -130,6 +130,31 @@ export const CLASSES = {
     basic: { range: 8.5, rate: 1.1, projectile: true, projColor: 0x9be36a },
     skills: { Q: 'thorn_bolt', W: 'heal', E: 'entangle', R: 'natures_wrath' },
   },
+  wayfarer: {
+    id: 'wayfarer', name: 'Yol Ustası', tier: 3, parent: null, reqLevel: 40,
+    role: 'Çok Yönlü · Hasar / Destek / Hareket', icon: '✦', color: 0x64c5af,
+    desc: 'Silah, büyü ve şifayı birleştirir. Takımın ihtiyacına göre yeteneklerini düzenler.',
+    mult: { hp: 1.26, mp: 1.3, atk: 1.3, def: 1.2, spd: 1.08 },
+    basic: { range: 3.4, rate: 1.2 },
+    skills: { Q: 'silver_cross', W: 'rally', E: 'tumble', R: 'twin_spark' },
+  },
+  bastion: {
+    id: 'bastion', name: 'Siper Muhafızı', tier: 3, parent: null, reqLevel: 40,
+    role: 'Tank · Alan Savunması', icon: '▣', color: 0xd6ac68,
+    desc: 'Yakınındaki rakipleri tutar, uzun savaşlarda takımı ayakta tutar.',
+    mult: { hp: 1.75, mp: 0.94, atk: 1.10, def: 1.7, spd: 1.02 },
+    basic: { range: 2.7, rate: 1.1 },
+    skills: { Q: 'cleave', W: 'iron_circle', E: 'charge', R: 'rally' },
+  },
+  starweaver: {
+    id: 'starweaver', name: 'Yıldız Dokuyucu', tier: 3, parent: null, reqLevel: 40,
+    role: 'Menzilli · Kontrol / Alan Hasarı', icon: '✷', color: 0xbb98ee,
+    desc: 'Yıldız izlerini alan büyülerine ve ardışık atışlara dönüştürür.',
+    mult: { hp: 0.90, mp: 1.65, atk: 1.53, def: 0.89, spd: 1.07 },
+    basic: { range: 8.6, rate: 1.14, projectile: true, projColor: 0xd1a1ff },
+    skills: { Q: 'twin_spark', W: 'frost_nova', E: 'blink', R: 'starfall' },
+  },
+
 };
 
 export const CLASS_LIST = Object.values(CLASSES);
@@ -150,4 +175,42 @@ export function lineage(classId) {
   let c = CLASSES[classId];
   while (c) { path.unshift(c); c = c.parent ? CLASSES[c.parent] : null; }
   return path;
+}
+
+const variants = {
+  novice: { Q: 'silver_cross', W: 'rally', E: 'guard_step', R: 'twin_spark' },
+  warrior: { Q:'silver_cross', W:'iron_circle', E:'guard_step', R:'rally' },
+  paladin: { Q:'holy_bolt', W:'iron_circle', E:'guard_step', R:'rally' },
+  berserker: { Q:'silver_cross', W:'iron_circle', E:'guard_step', R:'whirlwind' },
+  mage: { Q:'twin_spark', W:'rift_field', E:'guard_step', R:'starfall' },
+  elementalist: { Q:'twin_spark', W:'rift_field', E:'guard_step', R:'starfall' },
+  necromancer: { Q:'twin_spark', W:'rift_field', E:'guard_step', R:'starfall' },
+  archer: { Q:'barbed_arrow', W:'snare_trap', E:'guard_step', R:'starfall' },
+  ranger: { Q:'barbed_arrow', W:'snare_trap', E:'guard_step', R:'eagle_eye' },
+  assassin: { Q:'silver_cross', W:'snare_trap', E:'guard_step', R:'blood_rage' },
+  cleric: { Q:'silver_cross', W:'rally', E:'guard_step', R:'holy_hammer' },
+  high_priest: { Q:'silver_cross', W:'rally', E:'guard_step', R:'holy_hammer' },
+  druid: { Q:'holy_bolt', W:'rally', E:'guard_step', R:'starfall' },
+  wayfarer: { Q:'barbed_arrow', W:'iron_circle', E:'blink', R:'holy_hammer' },
+  bastion: { Q:'silver_cross', W:'shield_stance', E:'guard_step', R:'holy_hammer' },
+  starweaver: { Q:'fireball', W:'rift_field', E:'tumble', R:'firestorm' },
+};
+export const CLASS_SKILL_SLOTS = ['Q','W','E','R'];
+
+export function classSkillOptions(classId, slot) {
+  const standard = CLASSES[classId]?.skills?.[slot];
+  const alternate = variants[classId]?.[slot];
+  return [...new Set([standard, alternate].filter(Boolean))];
+}
+
+export function activeClassSkill(save, slot) {
+  const options = classSkillOptions(save.classId, slot);
+  const selected = save.skillLoadouts?.[save.classId]?.[slot];
+  return selected === null || options.includes(selected) ? selected : options[0] || null;
+}
+
+export function canChangeClass(save, classId, atHub = false) {
+  const cls = CLASSES[classId];
+  if (!cls || save.level < cls.reqLevel || save.classId === classId) return false;
+  return cls.parent === save.classId || atHub && save.level >= 40 && cls.tier > 0;
 }

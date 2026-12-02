@@ -11,7 +11,7 @@ import { Camera } from './core/Camera.js';
 import { Input } from './core/Input.js';
 import { loadSave, newSave, writeSave, clearSave } from './core/Save.js';
 import { dist, rand, hex } from './core/math.js';
-import { CLASSES, availableAdvancements } from './data/classes.js';
+import { CLASSES, availableAdvancements, canChangeClass } from './data/classes.js';
 import { isBossFloor, isMainBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
 import { addXp } from './systems/Progression.js';
 import { Effects } from './systems/Effects.js';
@@ -54,6 +54,7 @@ export class Game {
     this.bindInputs();
     this.setupTitleScreen();
     this.lastTs = performance.now();
+    this.nextHudAt = 0;
     requestAnimationFrame((ts) => this.loop(ts));
   }
 
@@ -218,6 +219,7 @@ export class Game {
   enterFloor(floor) {
     this.clearWorld();
     this.mode = 'floor';
+    this.renderer.setLow(!!(this.net.party || isMultiplayerFloor(floor)));
     this.floor = floor;
     this.save.floor = floor;
     this.save.maxFloor = Math.max(this.save.maxFloor, floor);
@@ -271,6 +273,7 @@ export class Game {
   enterHub(hubFloor) {
     this.clearWorld();
     this.mode = 'hub';
+    this.renderer.setLow(!!(this.net.party || hubIsPublic(hubFloor)));
     this.hubFloor = hubFloor;
     this.save.lastHub = Math.max(this.save.lastHub, hubFloor);
     this.save.floor = hubFloor + 1;
@@ -294,6 +297,7 @@ export class Game {
       { id: 'master', name: 'Usta Valen', role: 'Meslek Ağacı [C]', x: W / 2 - 5.2, z: H - 6.5, facing: 0.2, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.master },
       { id: 'neris', name: 'Neris', role: 'Hafıza Simsarı', x: W / 2 - 4.1, z: 6.4, facing: 0.4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.neris },
       { id: 'company', name: 'Yolcuların Ocağı', role: 'Yoldaş Kadrosu', x: W / 2 + 4.1, z: 6.4, facing: 2.7, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.company },
+      { id: 'fusion', name: 'Hafıza Ocağı', role: '5 Hafızayı Birleştir', x: 5.5, z: H - 7.3, facing: .6, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.neris },
       { id: 'herald', name: 'Geçit Muhafızı', role: 'Kat Geçitleri', x: W / 2 + 5.2, z: H - 6.5, facing: 2.9, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.herald },
     ];
 
@@ -389,9 +393,9 @@ export class Game {
   }
 
   changeClass(classId) {
-    if (this.net.battle) { this.hud.toast('Ortak katta mesleğini sığınakta değiştir.'); return; }
+    if (this.net.battle) { this.hud.toast('Ortak katta mesleğini sığınakta değiştir.'); return false; }
     const cls = CLASSES[classId];
-    if (!cls) return;
+    if (!canChangeClass(this.save, classId, this.mode === 'hub')) return false;
     this.save.classId = classId;
     this.player.cds = { Q: 0, W: 0, E: 0, R: 0 };
     this.player.refreshStats(true);
@@ -400,6 +404,7 @@ export class Game {
     this.fx.ring(this.player.x, this.player.z, 4, cls.color, 0.8);
     this.fx.burst(this.player.x, this.player.z, cls.color, 30, { speed: 5, up: 6, life: 1 });
     this.hud.banner(`${cls.icon} ${cls.name.toUpperCase()} OLDUN!`, 'gold', cls.desc);
+    return true;
   }
 
   ensureLevel(targetLv) {
@@ -455,6 +460,7 @@ export class Game {
     this.player.moveTarget = null;
     if (npc.id === 'master') this.treeModal.open();
     else if (npc.id === 'neris') this.adventureModal.open('forge');
+    else if (npc.id === 'fusion') this.adventureModal.open('fusion');
     else if (npc.id === 'company') this.adventureModal.open('party');
     else this.shopModal.open(npc.id);
   }
@@ -491,7 +497,7 @@ export class Game {
     if (this.mode !== 'title') {
       this.update(dt);
       this.render(dt);
-      this.hud.update();
+      if (ts >= this.nextHudAt) { this.hud.update(); this.nextHudAt = ts + 75; }
     }
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -595,7 +601,7 @@ export class Game {
     const list = L.drawables(R, this.time);
 
     for (const u of this.units) {
-      if (!u.alive && u !== p) continue;
+      if ((!u.alive && u !== p) || R.offscreen(u.x, u.z, (u.scale || 1) * 3)) continue;
       list.push({
         z: u.z,
         draw: () => {
@@ -607,6 +613,7 @@ export class Game {
       });
     }
     for (const n of this.npcs) {
+      if (R.offscreen(n.x, n.z, 4)) continue;
       list.push({
         z: n.z,
         draw: () => {
@@ -616,6 +623,7 @@ export class Game {
       });
     }
     for (const a of this.net.visibleActors()) {
+      if (R.offscreen(a.x, a.z, 4)) continue;
       list.push({
         z: a.z,
         draw: () => {
@@ -628,7 +636,7 @@ export class Game {
     list.sort((a, b) => a.z - b.z);
     for (const it of list) it.draw();
 
-    for (const pr of this.projectiles) pr.draw(R);
+    for (const pr of this.projectiles) if (!R.offscreen(pr.x, pr.z, 4)) pr.draw(R);
     L.drawFrontWall(R);
 
     // Oyuncu ışığı + aydınlatma katmanı
@@ -667,12 +675,14 @@ export class Game {
 
     // NPC'ler
     for (const n of this.npcs) {
+      if (R.offscreen(n.x, n.z, 4)) continue;
       R.text(n.name, n.x, n.z, 2.35, { size: 12, color: '#ffd56b' });
       R.text(n.role, n.x, n.z, 2.08, { size: 10, color: '#d8cbb0', weight: 500 });
     }
 
     // Diğer oyuncular / lobi yoldaşları
     for (const a of this.net.visibleActors()) {
+      if (R.offscreen(a.x, a.z, 4)) continue;
       const cls = CLASSES[a.classId] || CLASSES.novice;
       R.bar(a.x, a.z, 2.2, 46, (a.hp ?? 100) / (a.maxHp || 100), '#6ec6ff');
       R.text(`${cls.icon} Sv.${a.level} ${a.name}`, a.x, a.z, 2.48, { size: 11, color: '#cfeaff' });

@@ -482,3 +482,12 @@ button, input { font-family: inherit; color: inherit; }
 
 .party-code-label { color: #e4ceb0; font-size: 13px; }
 .party-code-label small { color: #b8a585; margin-left: 4px; }
+
+.skill-group { margin: 0 0 13px; border: 1px solid #564531; border-radius: 7px; padding: 8px; }
+.skill-group-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 7px; }
+.skill-group-head b { color: #f3cb85; font-size: 17px; }
+.skill-glyphs { flex-basis: 100%; font-size: 12px; color: #e4c78c; }
+.skill-glyphs summary { padding: 5px 0; cursor: pointer; }
+.forge-weapon { border: 1px solid #574934; border-radius: 6px; margin-bottom: 10px; padding: 5px; }
+.tree-diagram { overflow: auto; }
+.tier-row[data-tier="3"] .tier-group { flex-wrap: wrap; }

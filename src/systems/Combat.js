@@ -1,4 +1,5 @@
 // Hasar, iyileştirme ve durum efektleri — tek merkez.
+import { attributeRank } from './Adventure.js';
 import { angleTo, dist, hex } from '../core/math.js';
 
 export const Combat = {
@@ -20,7 +21,7 @@ export const Combat = {
     let amount = raw * (src ? src.mod('atkMult') : 1);
     let crit = false;
     if (src && src.crit && !opts.noCrit && Math.random() < src.crit) { amount *= 1.8; crit = true; }
-    const defense = tgt.def * (tgt.exposedUntil > now ? 0.74 : 1);
+    const defense = tgt.def * (tgt.exposedUntil > now ? tgt.exposedFactor ?? 0.74 : 1);
     const red = defense / (defense + 60);
     amount *= (1 - red) * (1 - tgt.mod('dmgReduce'));
     amount = Math.max(1, amount * (0.92 + Math.random() * 0.16));
@@ -84,6 +85,7 @@ export const Combat = {
 
   memoryHit(game, source, target) {
     const weapon = source.weaponMemory;
+    const rank = key => attributeRank(weapon, key);
     const effects = new Set(weapon?.attributes || []);
     if (weapon?.trait) effects.add(weapon.trait);
     if (source.charmMemory?.trait === 'pulse') effects.add('pulse');
@@ -95,20 +97,25 @@ export const Combat = {
     source.memoryHits = ((source.memoryHits || 0) + 1) % 3;
     if (source.memoryHits !== 0) return;
     if (effects.has('ember') && target.alive) {
-      this.applyEffects(game, source, target, { dot: { dmg: 0.095, dur: 2 } });
+      this.applyEffects(game, source, target, { dot: { dmg: 0.095 + (rank('ember') - 1) * .026 + (effects.has('frost') ? .045 : 0), dur: 2 + (rank('ember') - 1) * .25 } });
       game.fx.burst(target.x, target.z, 0xff8e49, 10, { life: 0.42, speed: 2 });
     }
-    if (effects.has('frost') && target.alive) this.applyEffects(game, source, target, { slow: { pct: 0.25, dur: 2 } });
+    if (effects.has('frost') && target.alive) this.applyEffects(game, source, target, { slow: { pct: .25 + (rank('frost') - 1) * .06, dur: 2 + (rank('frost') - 1) * .3 } });
     if (effects.has('fracture') && target.alive) {
-      target.exposedUntil = game.time + 3;
+      target.exposedUntil = game.time + 3 + (rank('fracture') - 1) * .45;
+      target.exposedFactor = .74 - (rank('fracture') - 1) * .065;
       game.fx.float(target.x, target.z, 'Zırh çatladı', '#f9b7a0', 12);
     }
-    if (effects.has('storm') || effects.has('pulse')) this.memoryArc(game, source, target, 0.38, 0xffdf78);
+    if (effects.has('leech')) this.heal(game, source, source.atk * (.21 + (rank('leech') - 1) * .11));
+    if (effects.has('storm') || effects.has('pulse')) {
+      const synergy = effects.has('storm') && effects.has('fracture');
+      this.memoryArc(game, source, target, .38 + (rank('storm') - 1) * .1 + (synergy ? .14 : 0), 0xffdf78, synergy ? 5.8 : 4);
+    }
   },
 
-  memoryArc(game, source, target, ratio, color) {
+  memoryArc(game, source, target, ratio, color, range = 4) {
     const next = game.units.find(u => u.alive && u.team !== source.team && u !== target &&
-      u.targetable !== false && dist(u.x, u.z, target.x, target.z) <= 4);
+      u.targetable !== false && dist(u.x, u.z, target.x, target.z) <= range);
     if (!next) return;
     this.damage(game, source, next, source.atk * ratio, { secondary: true, noCrit: true });
     game.fx.ring(next.x, next.z, 1.1, color, 0.28);

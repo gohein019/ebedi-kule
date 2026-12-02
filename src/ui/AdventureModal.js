@@ -1,7 +1,12 @@
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS, TIER_COLORS } from '../data/adventure.js';
-import { attributeSlots, buyStone, effectiveSkill, etchAttribute, GEAR_SLOTS, glyphAvailable, recruit, skillCost, updateLoadout } from '../systems/Adventure.js';
+import { activeClassSkill, classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
+import {
+  attributeCost, attributeMastery, attributeRank, attributeSlots, attributeSynergies, buyStone, canFuseMemory, effectiveSkill,
+  etchAttribute, fuseMemories, GEAR_SLOTS, glyphAvailable, MAX_SKILL_RANK, recruit, refineAttribute, removeAttribute,
+  skillCost, skillLevelRequired, updateLoadout,
+} from '../systems/Adventure.js';
 
-const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', party: 'Parti' };
+const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti' };
 const action = (text, cmd, value, disabled = false) =>
   `<button type="button" class="btn-gold" data-action="${cmd}" data-value="${value}" ${disabled ? 'disabled' : ''}>${text}</button>`;
 const block = (title, description, buttons = '') =>
@@ -13,6 +18,8 @@ export class AdventureModal {
     this.game = game;
     this.el = document.getElementById('modal-adventure');
     this.tab = 'inventory';
+    this.fusionTier = 0;
+    this.selected = new Set();
     this.el.onclick = (event) => {
       if (event.target === this.el) this.close();
       const button = event.target.closest('[data-action]');
@@ -24,6 +31,7 @@ export class AdventureModal {
   close() { this.el.classList.add('hidden'); }
   open(tab = 'inventory') {
     this.tab = tab;
+    this.selected.clear();
     this.game.shopModal.close();
     this.game.treeModal.close();
     this.el.classList.remove('hidden');
@@ -34,9 +42,16 @@ export class AdventureModal {
   handle(command, value) {
     const g = this.game, s = g.save;
     if (command === 'close') { this.close(); return; }
-    if (command === 'tab') { this.tab = value; this.render(); return; }
+    if (command === 'tab' && Object.hasOwn(TABS, value)) { this.tab = value; this.selected.clear(); this.render(); return; }
+    if (command === 'fusionTier') { this.fusionTier = Number(value); this.selected.clear(); this.render(); return; }
+    if (command === 'fusionSelect') {
+      const id = Number(value);
+      if (!this.selected.delete(id) && this.selected.size < 5) this.selected.add(id);
+      this.render();
+      return;
+    }
     if (g.net.battle) {
-      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph'].includes(command)) {
+      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph', 'selectSkill'].includes(command)) {
         g.net.command('loadout', { operation: command, value });
       }
       return;
@@ -45,9 +60,18 @@ export class AdventureModal {
     if (g.mode === 'hub') {
       if (command === 'recruit') changed = recruit(s, value);
       if (command === 'stone') changed = buyStone(s, value);
-      if (command === 'etch') {
+      if (command === 'fuse') {
+        const item = fuseMemories(s, [...this.selected]);
+        if (item) {
+          this.selected.clear();
+          g.hud.toast(`Üretildi · ${MEMORIES[item.template].name} · Kademe ${item.tier + 1}`);
+          changed = true;
+        }
+      }
+      const attributeAction = { etch: etchAttribute, refine: refineAttribute, unetch: removeAttribute }[command];
+      if (attributeAction) {
         const [id, attr] = value.split(':');
-        changed = etchAttribute(s, Number(id), attr);
+        changed = attributeAction(s, Number(id), attr);
       }
       if (command === 'gift' && !s.nerisGift && ATTRIBUTES[value] && ['ember', 'frost'].includes(value)) {
         s.nerisGift = true;
@@ -73,7 +97,7 @@ export class AdventureModal {
       const active = s.gear[template.slot] === item.id;
       const compared = s.memories.find(entry => entry.id === s.gear[template.slot]);
       const delta = compared && !active ? stat(item) - stat(compared) : 0;
-      const attrs = item.attributes.map(id => ATTRIBUTES[id].name).join(', ');
+      const attrs = item.attributes.map(id => `${ATTRIBUTES[id].name} ${attributeRank(item, id)}`).join(', ');
       const name = `<span style="color:${TIER_COLORS[item.tier]}">${template.name} · ${TIERS[item.tier]} ${item.tier + 1}</span>`;
       const statText = template.slot === 'weapon' ? `+${stat(item)} saldırı` : template.slot === 'armor'
         ? `+${stat(item) * 2} can · +${(stat(item) / 4).toFixed(1)} savunma` : `+${stat(item)} mana`;
@@ -85,18 +109,49 @@ export class AdventureModal {
   }
 
   skills(s) {
-    return Object.entries(this.game.player.cls.skills).map(([slot, id]) => {
-      const skill = effectiveSkill(s, id);
-      const cost = skillCost(skill.rank), glyphCost = skill.glyph ? 3 : 2;
-      const glyphs = Object.entries(GLYPHS).filter(([key]) => skill.dmg || !['ember', 'frost', 'echo'].includes(key))
-        .map(([key, entry]) => {
-          const unlocked = glyphAvailable(s, key);
-          const title = skill.glyph === key ? `✓ ${entry.name}` : unlocked ? `${entry.name} · ${glyphCost} öz` : `${entry.name} · Kilitli`;
-          return `<div class="glyph-option">${action(title, 'glyph', `${id}:${key}`, !unlocked || skill.glyph === key || s.essence < glyphCost)}<small>${entry.note}</small></div>`;
-        }).join('');
-      return block(`${slot} · ${skill.name} · Kademe ${skill.rank}/3`, `${skill.desc}<br>${skill.mana} mana · ${skill.cd.toFixed(1)} sn`,
-        action(skill.rank === 3 ? 'Azami kademe' : `Geliştir · ${cost} öz`, 'upgrade', id, skill.rank === 3 || s.essence < cost) + glyphs);
+    const slots = CLASS_SKILL_SLOTS.map(slot => {
+      const active = activeClassSkill(s, slot);
+      const options = classSkillOptions(s.classId, slot);
+      if (!options.length) return '';
+      const entries = options.map(id => {
+        const skill = effectiveSkill(s, id);
+        const cost = skillCost(skill.rank), glyphCost = skill.glyph ? 3 : 2;
+        const level = skillLevelRequired(skill.rank + 1);
+        const glyphs = Object.entries(GLYPHS).filter(([key]) => skill.dmg || !['ember', 'frost', 'echo'].includes(key))
+          .map(([key, entry]) => {
+            const unlocked = glyphAvailable(s, key);
+            const title = skill.glyph === key ? `✓ ${entry.name}` : unlocked ? `${entry.name} · ${glyphCost} öz` : `${entry.name} · Kilitli`;
+            return `<div class="glyph-option">${action(title, 'glyph', `${id}:${key}`, !unlocked || skill.glyph === key || s.essence < glyphCost)}<small>${entry.note}</small></div>`;
+          }).join('');
+        const rankLabel = skill.rank === MAX_SKILL_RANK ? 'Azami kademe' : s.level < level ? `Gerekli Sv.${level}` : `Geliştir · ${cost} öz`;
+        return block(`${skill.icon} ${skill.name} · Kademe ${skill.rank}/${MAX_SKILL_RANK}`, `${skill.desc}<br>${skill.mana} mana · ${skill.cd.toFixed(1)} sn`,
+          action(active === id ? `✓ ${slot} yuvasında` : `${slot} yuvasına tak`, 'selectSkill', `${slot}:${id}`, active === id)
+          + action(rankLabel, 'upgrade', id, skill.rank === MAX_SKILL_RANK || s.level < level || s.essence < cost)
+          + `<details class="skill-glyphs" data-glyph="${slot}:${id}"><summary>Yetenek izleri${skill.glyph ? ' · ' + GLYPHS[skill.glyph].name : ''}</summary><div class="adventure-buttons">${glyphs}</div></details>`);
+      }).join('');
+      return `<section class="skill-group"><div class="skill-group-head"><b>${slot}</b>${action('Yuvayı Boşalt', 'selectSkill', `${slot}:none`, !active)}</div>${entries}</section>`;
     }).join('');
+    return '<p>Her tuşa en fazla bir yetenek takılır. Yuvayı değiştirince mevcut bekleme süresi devam eder.</p>' + slots;
+  }
+
+  fusion(s) {
+    const hub = this.game.mode === 'hub';
+    const items = s.memories.filter(item => item.tier === this.fusionTier && canFuseMemory(s, item));
+    const selected = items.filter(item => this.selected.has(item.id));
+    const tabs = TIERS.slice(0, -1).map((label, tier) =>
+      action(`${tier + 1} · ${label}`, 'fusionTier', tier, tier === this.fusionTier)).join('');
+    const entries = items.map(item => {
+      const picked = this.selected.has(item.id);
+      const template = MEMORIES[item.template];
+      const attributes = item.attributes.map(key => ATTRIBUTES[key].name).join(', ');
+      return block(template.name, `${GEAR_SLOTS[template.slot]} · ${escapeText(item.source)}${attributes ? ' · ' + attributes : ''}`,
+        action(picked ? '✓ Seçili' : 'Seç', 'fusionSelect', item.id, !hub || !picked && selected.length >= 5));
+    }).join('');
+    return `<div class="adventure-buttons">${tabs}</div>
+      <p>Beş aynı kademeyi seç. Ocak, rastgele bir ${TIERS[this.fusionTier + 1]} Hafıza verir. Takılı ve kilitli Hafızalar korunur. Seçilen Hafızaların nitelikleri de harcanır.</p>
+      ${hub ? '' : '<p>İşlem için sığınaktaki Hafıza Ocağına dön.</p>'}
+      ${action(`Birleştir · ${selected.length}/5`, 'fuse', '', !hub || selected.length !== 5)}
+      ${entries || '<p>Bu kademede birleştirilebilecek Hafıza yok.</p>'}`;
   }
 
   forge(s) {
@@ -108,10 +163,21 @@ export class AdventureModal {
       action('12 altın + 3 öz', 'stone', id, !hub || s.gold < 12 || s.essence < 3))).join('');
     const weapons = s.memories.filter(item => MEMORIES[item.template].slot === 'weapon').map(item => {
       const slots = attributeSlots(s, item);
-      return block(MEMORIES[item.template].name, `${item.attributes.length}/${slots} yuva · ${item.attributes.map(id => ATTRIBUTES[id].name).join(', ') || 'Boş'}`,
-        available.map(([id, a]) => action(`${a.name} işle`, 'etch', `${item.id}:${id}`, !hub || !s.stones[id] || item.attributes.includes(id) || item.attributes.length >= slots)).join(''));
+      const synergies = attributeSynergies(item.attributes);
+      const loaded = item.attributes.map(id => {
+        const rank = attributeRank(item, id);
+        const cost = attributeCost(rank), max = attributeMastery(s, item);
+        return block(`${ATTRIBUTES[id].name} · ${['', 'I', 'II', 'III'][rank]}`, ATTRIBUTES[id].note,
+          action(rank === 3 ? 'Azami' : rank >= max ? 'Ustalık Kapalı' : `Geliştir · 1 taş + ${cost.gold} altın + ${cost.essence} öz`,
+            'refine', `${item.id}:${id}`, !hub || rank >= max || !s.stones[id] || s.gold < cost.gold || s.essence < cost.essence)
+          + action('Sök · 10 altın', 'unetch', `${item.id}:${id}`, !hub || s.gold < 10));
+      }).join('');
+      return `<section class="forge-weapon">${block(MEMORIES[item.template].name, `${item.attributes.length}/${slots} yuva · Kademe ${item.tier + 1}
+        ${synergies.length ? '<br>' + synergies.join('<br>') : ''}`,
+        available.filter(([id]) => !item.attributes.includes(id)).map(([id, a]) =>
+          action(`${a.name} işle`, 'etch', `${item.id}:${id}`, !hub || !s.stones[id] || item.attributes.length >= slots)).join(''))}${loaded}</section>`;
     }).join('');
-    return (hub ? '' : '<p>İşlem için sığınağa dön. İlk tezgâh 5. katın ardından açılır.</p>') + gift + weapons + market;
+    return (hub ? '' : '<p>İşlem için sığınağa dön. İlk tezgâh 5. katın ardından açılır.</p>') + '<p>Kademe II nitelikler için İşlenmiş silah ve 5. kat sığınağı, Kademe III için Yadigâr silah ve 15. kat sığınağı gerekir. Söktüğün nitelikten bir taş geri alırsın.</p>' + gift + weapons + market;
   }
 
   party(s) {
@@ -127,6 +193,9 @@ export class AdventureModal {
 
   render() {
     const s = this.game.save;
+    const previous = this.el.querySelector('.shop-body');
+    const scroll = previous?.dataset.tab === this.tab ? previous.scrollTop : 0;
+    const openGlyphs = new Set([...this.el.querySelectorAll('details[open]')].map(details => details.dataset.glyph));
     const body = this[this.tab](s);
     const tabs = Object.entries(TABS).map(([id, name]) =>
       `<button role="tab" aria-selected="${this.tab === id}" data-action="tab" data-value="${id}">${name}</button>`).join('');
@@ -134,6 +203,8 @@ export class AdventureModal {
       <div class="modal-head"><div><h2>${TABS[this.tab]}</h2><p>${s.gold} altın · ${s.essence} Hatıra Özü</p></div>
       <button type="button" class="btn-close" aria-label="Kapat" data-action="close">✕</button></div>
       <div class="adventure-tabs" role="tablist">${tabs}</div>
-      <div class="shop-body adventure-body">${body}</div></div>`;
+      <div class="shop-body adventure-body" data-tab="${this.tab}">${body}</div></div>`;
+    this.el.querySelector('.shop-body').scrollTop = scroll;
+    for (const details of this.el.querySelectorAll('details[data-glyph]')) details.open = openGlyphs.has(details.dataset.glyph);
   }
 }

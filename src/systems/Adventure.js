@@ -1,4 +1,5 @@
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
+import { classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
 
 export const GEAR_SLOTS = { weapon: 'Silah', armor: 'Zırh', charm: 'Tılsım' };
@@ -35,21 +36,74 @@ export function salvageMemory(save, id) {
   return true;
 }
 
+export function canFuseMemory(save, item) {
+  return item && item.owner === save.characterId && item.tier < TIERS.length - 1 &&
+    !item.locked && !Object.values(save.gear).includes(item.id);
+}
+
+export function fuseMemories(save, ids, rng = Math.random) {
+  if (!Array.isArray(ids) || ids.length !== 5 || new Set(ids).size !== 5) return null;
+  const items = ids.map(id => save.memories.find(item => item.id === id));
+  if (!items.every(item => canFuseMemory(save, item)) || items.some(item => item.tier !== items[0].tier)) return null;
+  const templates = Object.keys(MEMORIES);
+  const template = templates[Math.floor(rng() * templates.length)];
+  const combined = addMemory(save, { template, tier: items[0].tier + 1, source: 'Hafıza Ocağı' });
+  if (combined) save.memories = save.memories.filter(item => !items.includes(item));
+  return combined;
+}
+
 export function attributeSlots(save, item) {
+  if (item.tier === TIERS.length - 1 && save.level >= 40) return 3;
   return item.tier >= 3 || save.lastHub >= 10 ? 2 : 1;
 }
 
+export const attributeRank = (item, key) => item?.attributeRanks?.[key] || 1;
+export const attributeMastery = (save, item) => item.tier >= 2 && save.lastHub >= 15 ? 3
+  : item.tier >= 1 && save.lastHub >= 5 ? 2 : 1;
+
+export function attributeCost(rank) { return { gold: rank * 20, essence: rank * 3 }; }
+
 export function etchAttribute(save, id, attribute) {
   const item = save.memories.find(entry => entry.id === id && entry.owner === save.characterId);
-  if (!item || MEMORIES[item.template].slot !== 'weapon' || !ATTRIBUTES[attribute] || !save.stones[attribute]) return false;
+  if (!item || MEMORIES[item.template].slot !== 'weapon' || !Object.hasOwn(ATTRIBUTES, attribute) || !save.stones[attribute]) return false;
   if (item.attributes.includes(attribute) || item.attributes.length >= attributeSlots(save, item)) return false;
   save.stones[attribute]--;
   item.attributes.push(attribute);
   return true;
 }
 
+export function refineAttribute(save, id, attribute) {
+  const item = save.memories.find(entry => entry.id === id && entry.owner === save.characterId);
+  if (!item?.attributes.includes(attribute) || !save.stones[attribute]) return false;
+  const rank = attributeRank(item, attribute), cost = attributeCost(rank);
+  if (rank >= attributeMastery(save, item) || save.gold < cost.gold || save.essence < cost.essence) return false;
+  save.gold -= cost.gold;
+  save.essence -= cost.essence;
+  save.stones[attribute]--;
+  item.attributeRanks ||= {};
+  item.attributeRanks[attribute] = rank + 1;
+  return true;
+}
+
+export function removeAttribute(save, id, attribute) {
+  const item = save.memories.find(entry => entry.id === id && entry.owner === save.characterId);
+  if (!item?.attributes.includes(attribute) || save.gold < 10) return false;
+  save.gold -= 10;
+  item.attributes = item.attributes.filter(key => key !== attribute);
+  if (item.attributeRanks) delete item.attributeRanks[attribute];
+  save.stones[attribute] = (save.stones[attribute] || 0) + 1;
+  return true;
+}
+
+export function attributeSynergies(attributes) {
+  return [
+    attributes.includes('ember') && attributes.includes('frost') && 'Buhar · Yanma, yavaşlayan hedefte güçlenir.',
+    attributes.includes('storm') && attributes.includes('fracture') && 'Fırtına Çatlağı · Şimşek daha uzağa sıçrar ve ek hasar verir.',
+  ].filter(Boolean);
+}
+
 export function buyStone(save, attribute) {
-  if (!ATTRIBUTES[attribute] || save.essence < 3 || save.gold < 12) return false;
+  if (!Object.hasOwn(ATTRIBUTES, attribute) || save.essence < 3 || save.gold < 12) return false;
   save.essence -= 3;
   save.gold -= 12;
   save.stones[attribute] = (save.stones[attribute] || 0) + 1;
@@ -68,8 +122,25 @@ export function recruit(save, id) {
   return true;
 }
 
-export function skillCost(level) {
-  return 2 + level * 2;
+export const MAX_SKILL_RANK = 10;
+export const skillLevelRequired = (rank) => rank <= 2 ? 1 : 8 + (rank - 3) * 7;
+
+export function skillCost(rank) {
+  return 4 + (rank - 1) * 4 + Math.floor((rank - 1) ** 2 * 1.4);
+}
+
+function knownSkill(save, id) {
+  return CLASS_SKILL_SLOTS.some(slot => classSkillOptions(save.classId, slot).includes(id));
+}
+
+export function selectSkill(save, slot, id) {
+  const options = classSkillOptions(save.classId, slot);
+  if (!options.length || id !== null && !options.includes(id)) return false;
+  save.skillLoadouts ||= {};
+  const current = save.skillLoadouts[save.classId] ||= {};
+  if (current[slot] === id) return false;
+  current[slot] = id;
+  return true;
 }
 
 export function skillRank(save, id) {
@@ -77,10 +148,10 @@ export function skillRank(save, id) {
 }
 
 export function upgradeSkill(save, id) {
-  if (typeof id !== 'string' || !Object.hasOwn(SKILLS, id)) return false;
+  if (typeof id !== 'string' || !knownSkill(save, id)) return false;
   const level = skillRank(save, id);
   const cost = skillCost(level);
-  if (level >= 3 || save.essence < cost) return false;
+  if (level >= MAX_SKILL_RANK || save.level < skillLevelRequired(level + 1) || save.essence < cost) return false;
   save.skillRanks[id] = level + 1;
   save.essence -= cost;
   return true;
@@ -98,12 +169,16 @@ export function updateLoadout(save, command, value) {
     return true;
   }
   if (command === 'upgrade') return upgradeSkill(save, value);
+  if (command === 'selectSkill' && typeof value === 'string') {
+    const [slot, id] = value.split(':');
+    return selectSkill(save, slot, id === 'none' ? null : id);
+  }
   if (command !== 'glyph' || typeof value !== 'string') return false;
   const [id, glyph] = value.split(':');
   const previous = save.skillGlyphs[id];
   const cost = previous ? 3 : 2;
   const skill = effectiveSkill(save, id);
-  if (!skill || !Object.hasOwn(GLYPHS, glyph) || !glyphAvailable(save, glyph) || !skill.dmg && ['ember', 'frost', 'echo'].includes(glyph) ||
+  if (!skill || !knownSkill(save, id) || !Object.hasOwn(GLYPHS, glyph) || !glyphAvailable(save, glyph) || !skill.dmg && ['ember', 'frost', 'echo'].includes(glyph) ||
     previous === glyph || save.essence < cost) return false;
   save.essence -= cost;
   save.skillGlyphs[id] = glyph;
@@ -116,9 +191,9 @@ export function effectiveSkill(save, id) {
   const rank = skillRank(save, id);
   const glyph = save.skillGlyphs?.[id];
   const s = { ...base, rank, glyph, effects: { ...base.effects } };
-  if (s.dmg) s.dmg *= 1 + (rank - 1) * 0.11;
-  if (s.heal) s.heal = Math.min(1, s.heal * (1 + (rank - 1) * 0.1));
-  s.cd *= 1 - (rank - 1) * 0.065;
+  if (s.dmg) s.dmg *= 1 + Math.min(2, rank - 1) * .10 + Math.max(0, rank - 3) * .045;
+  if (s.heal) s.heal = Math.min(1, s.heal * (1 + (rank - 1) * .045));
+  s.cd *= 1 - (rank - 1) * .026;
   if (glyph === 'surge') { s.cd *= 0.83; s.mana = Math.ceil(s.mana * 0.8); }
   if (glyph === 'spread') {
     if (s.radius) s.radius *= 1.26;
