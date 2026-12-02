@@ -1,3 +1,5 @@
+import { buyOffer, feedSpirit, offers, openBox, rerollMarket, selectSpirit, spiritPrice } from '../systems/Market.js';
+import { SPIRITS } from '../data/economy.js';
 import { STAT_LABELS, masteryThreshold } from '../systems/Mastery.js';
 import { BALANCE } from '../data/balance.js';
 import { SLOT_EFFECTS, ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS, TIER_COLORS } from '../data/adventure.js';
@@ -8,7 +10,7 @@ import {
   skillCost, skillLevelRequired, updateLoadout,
 } from '../systems/Adventure.js';
 
-const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık' };
+const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık', market: 'Hafıza Marketi', boxes: 'Kutular', spirits: 'Spiritler' };
 const action = (text, cmd, value, disabled = false) =>
   `<button type="button" class="btn-gold" data-action="${cmd}" data-value="${value}" ${disabled ? 'disabled' : ''}>${text}</button>`;
 const block = (title, description, buttons = '') =>
@@ -60,6 +62,18 @@ export class AdventureModal {
     }
     let changed = updateLoadout(s, command, value);
     if (g.mode === 'hub') {
+      if (command === 'buyOffer') changed = buyOffer(s,Number(value));
+      if (command === 'reroll') changed = rerollMarket(s);
+      if (command === 'spiritFeed') changed = feedSpirit(s,value);
+      if (command === 'spiritSelect') changed = selectSpirit(s,value);
+      if (command === 'box') {
+        const result = openBox(s,value);
+        if (result) {
+          this.prize = `${['Küçük ödül','Orta ödül','Büyük ödül'][result.rank]} · ${result.gold} altın + ${result.essence} öz`;
+          g.hud.toast(this.prize);
+          changed = true;
+        }
+      }
       if (command === 'recruit') changed = recruit(s, value);
       if (command === 'stone') changed = buyStone(s, value);
       if (command === 'fuse') {
@@ -154,6 +168,40 @@ export class AdventureModal {
       ${hub ? '' : '<p>İşlem için sığınaktaki Hafıza Ocağına dön.</p>'}
       ${action(`Birleştir · ${selected.length}/5`, 'fuse', '', !hub || selected.length !== 5)}
       ${entries || '<p>Bu kademede birleştirilebilecek Hafıza yok.</p>'}`;
+  }
+
+  market(s) {
+    const hub = this.game.mode === 'hub';
+    if (!s.market.floor) return '<p>Hafızaları satın almak için sığınakta Arşivci Lâl ile konuş.</p>';
+    return block(`Arşivci Lâl · ${s.market.floor}. kat vitrini`, 'Ulaştığın en yüksek kat değişince vitrinin yenilenir. Fazla Hafızalarını çantandan ayrıştırabilirsin.',
+      action(`Vitrini yenile · ${BALANCE.market.reroll} altın`, 'reroll','',!hub || s.gold < BALANCE.market.reroll)) +
+      offers(s).map(o => block(MEMORIES[o.template].name, `${TIERS[o.tier]} · ${GEAR_SLOTS[MEMORIES[o.template].slot]}`,
+        action(s.market.sold.includes(o.index) ? 'Satıldı' : `${o.gold} altın + ${o.essence} öz`, 'buyOffer',o.index,
+          !hub || s.market.sold.includes(o.index) || s.gold < o.gold || s.essence < o.essence))).join('');
+  }
+
+  boxes(s) {
+    const hub = this.game.mode === 'hub', percent = n => Number((n*100).toFixed(1));
+    return '<p>Kutular oyun içi altınla açılır. Her kutunun garantisi ayrı sayılır.</p>' + (this.prize ? `<p role="status">${this.prize}</p>` : '') +
+      Object.entries(BALANCE.boxes).map(([id,b]) => {
+        const odds = [1-b.mid-b.top,b.mid,b.top];
+        const table = b.prizes.map(([g,e],i) => `%${percent(odds[i])} → ${g} altın + ${e} öz`).join('<br>');
+        return block(b.name, `${table}<br>Büyük ödül garantisi · ${s.boxPity[id]}/${BALANCE.boxPity} · En geç ${BALANCE.boxPity-s.boxPity[id]} açılışta.`,
+          action(`Aç · ${b.cost} altın`, 'box',id,!hub || s.gold < b.cost));
+      }).join('');
+  }
+
+  spirits(s) {
+    const hub = this.game.mode === 'hub';
+    return '<p>Bir spirit sana eşlik eder. Besleyerek güçlendirirsin. Dinlenirken seviyesini korur.</p>' +
+      Object.entries(SPIRITS).map(([id,v]) => {
+        const level=s.spirits[id] || 0, price=spiritPrice(level), full=level >= BALANCE.spirits.cap;
+        return block(`${v.name} · ${level}/${BALANCE.spirits.cap}`,
+          `${v.label} +%${Number((level*BALANCE.spirits.step*100).toFixed(1))} · Her kademe +%${BALANCE.spirits.step*100}`,
+          action(full ? 'Azami' : `${level ? 'Besle' : 'Bağ kur'} · ${price.gold} altın + ${price.essence} öz`, 'spiritFeed', id,
+            !hub || full || s.gold < price.gold || s.essence < price.essence) +
+          action(s.activeSpirit === id ? 'Dinlendir' : 'Etkinleştir','spiritSelect',id,!hub || !level));
+      }).join('');
   }
 
   mastery(s) {

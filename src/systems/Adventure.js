@@ -1,3 +1,4 @@
+import { SPIRITS } from '../data/economy.js';
 import { BALANCE } from '../data/balance.js';
 import { settleMastery, spendMastery } from './Mastery.js';
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
@@ -64,7 +65,9 @@ export const attributeMastery = (save, item) => item.tier >= 2 && save.lastHub >
   : item.tier >= 1 && save.lastHub >= 5 ? 2 : 1;
 
 export function gearEffects(save) {
-  const bonus = { hp: 0, mp: 0, def: 0, reflect: save.classId === 'bulwark' ? BALANCE.bulwarkReflect : 0, drop: 0, haste: 0 };
+  const bonus = { hp: 0, mp: 0, atk: 0, def: 0, reflect: save.classId === 'bulwark' ? BALANCE.bulwarkReflect : 0, drop: 0, haste: 0 };
+  const spirit = SPIRITS[save.activeSpirit];
+  if (spirit) bonus[spirit.stat] += (save.spirits?.[save.activeSpirit] || 0) * BALANCE.spirits.step;
   const stats = { armor: { ember: 'reflect', frost: 'def', storm: 'def', leech: 'hp', fracture: 'reflect' },
     charm: { ember: 'drop', frost: 'mp', storm: 'mp', leech: 'mp', fracture: 'drop' } };
   for (const slot of Object.keys(GEAR_SLOTS)) {

@@ -1,5 +1,14 @@
 // Tek oyunculu ve ortak savaş aynı denge değerlerini kullanır.
 export const BALANCE = {
+  market: { size: 4, reroll: 45, gold: [35,80,165,360,1050], essence: [2,5,10,22,65],
+    unlocks: [1,5,10,20,40], cumulative: [.36,.69,.91,.98,1] },
+  boxPity: 30, essenceValue: 4,
+  boxes: {
+    bronze: { name: 'Bakır Kutu', cost: 80, mid: .23, top: .03, prizes: [[8,0],[14,5],[95,6]] },
+    silver: { name: 'Gümüş Kutu', cost: 240, mid: .26, top: .035, prizes: [[20,1],[38,14],[320,15]] },
+    astral: { name: 'Yıldız Kutusu', cost: 720, mid: .28, top: .04, prizes: [[60,3],[100,35],[1000,35]] },
+  },
+  spirits: { cap: 10, step: .012, adopt: { gold: 60, essence: 5 }, feedGold: 14, feedEssence: 2 },
   party: { limit: 3, hp: .34, bossHp: .48, atk: .09 },
   chest: { chance: .25, pity: 6, repeat: .28, gold: 12, perFloor: 2, essence: 4, repeatEssence: 1 },
   floorBuffs: { starts: [6, 20, 40], speed: .16, armor: .24, regen: .004, rage: .22, lowHp: .33, radius: 2.1, delay: .85, burst: .8 },

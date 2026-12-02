@@ -1,3 +1,5 @@
+import { SPIRITS } from '../data/economy.js';
+import { BALANCE } from '../data/balance.js';
 import { settleMastery, STAT_LABELS } from '../systems/Mastery.js';
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
 import { SKILLS } from '../data/skills.js';
@@ -44,6 +46,11 @@ export function migrateSave(raw) {
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
   const save = {
+    market: { floor: integer(s.market?.floor), revision: integer(s.market?.revision),
+      sold: [...new Set((Array.isArray(s.market?.sold) ? s.market.sold : []).filter(n => Number.isInteger(n) && n >= 0 && n < BALANCE.market.size))] },
+    boxPity: Object.fromEntries(Object.keys(BALANCE.boxes).map(id => [id,Math.min(BALANCE.boxPity-1, integer(s.boxPity?.[id]))])),
+    spirits: Object.fromEntries(Object.keys(SPIRITS).filter(id => integer(s.spirits?.[id]) > 0).map(id => [id, Math.min(BALANCE.spirits.cap, s.spirits[id])])),
+    activeSpirit: Object.hasOwn(SPIRITS, s.activeSpirit) && integer(s.spirits?.[s.activeSpirit]) ? s.activeSpirit : null,
     chest: { floor: integer(s.chest?.floor), misses: Math.min(5, integer(s.chest?.misses)), opened: !!s.chest?.opened,
       found: !!s.chest?.found, claims: [...new Set((Array.isArray(s.chest?.claims) ? s.chest.claims : []).filter(n => Number.isSafeInteger(n) && n > 0))] },
     mastery: { stats: Object.fromEntries(Object.keys(STAT_LABELS).map(k => [k, integer(s.mastery?.stats?.[k])])),

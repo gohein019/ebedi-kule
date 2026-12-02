@@ -214,7 +214,7 @@ export class NetClient {
   snapshot() {
     const p = this.game.player;
     return {
-      name: p.save.name, classId: p.save.classId, level: p.save.level,
+      spirit: p.save.activeSpirit || undefined, name: p.save.name, classId: p.save.classId, level: p.save.level,
       x: +p.x.toFixed(2), z: +p.z.toFixed(2), facing: +p.facing.toFixed(2),
       moving: p.moving, hp: Math.round(p.hp), maxHp: p.maxHp,
     };
@@ -283,6 +283,7 @@ export class NetClient {
       this.peers.set(id, p);
       this.game.hud.addChat('Sistem', `${s.name} katıldı.`, 'sys');
     }
+    p.spirit = s.spirit;
     p.name = s.name; p.level = s.level; p.classId = s.classId;
     p.color = cls.color; p.look = s.look || CLASS_LOOKS[cls.id] || CLASS_LOOKS.novice;
     p.tx = s.x; p.tz = s.z; p.facing = s.facing; p.moving = s.moving;

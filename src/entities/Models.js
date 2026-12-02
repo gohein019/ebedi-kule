@@ -1,3 +1,4 @@
+import { SPIRITS } from '../data/economy.js';
 import { drawPixelActor } from './PixelActors.js';
 // ─────────────────────────────────────────────────────────────
 //  MODELLER — prosedürel vektör karakterler (asset gerektirmez)
@@ -54,6 +55,9 @@ export const BOSS_LOOKS = {
 };
 
 export const NPC_LOOKS = {
+  market: { body: 0x765488, cape: 0x51466f, hat: 'band', trim: 0xf1bd71 },
+  boxes: { body: 0xa76a42, cape: 0x4e505d, hat: 'hood', weapon: 'hammer', trim: 0xf3c66f },
+  spirits: { body: 0x65856f, cape: 0x4d4863, hat: 'wizard', weapon: 'staff', orb: 0xa7e4d4 },
   blacksmith: { skin: 0xe0ac69, body: 0x5d4037, hat: 'band', weapon: 'hammer', beard: 0x3e2723, apron: true },
   alchemist:  { skin: 0xf1c27d, body: 0x1a5276, hat: 'wizard', weapon: 'staff', orb: 0x58d68d, robe: true },
   master:     { skin: 0xf1c27d, body: 0x7e5109, hat: 'none', weapon: 'staff', orb: 0xfff3a0, robe: true, beard: 0xecf0f1 },
@@ -66,7 +70,26 @@ const SKIN = 0xf1c27d;
 
 // ── ana dağıtıcı ────────────────────────────────────────────
 export function drawEntity(ctx, R, e, t) {
-  if (e.shape === 'humanoid' && e.team !== 'enemy' && !e.isBoss) return drawPixelActor(ctx, R, e, t);
+  if (e.shape === 'humanoid' && e.team !== 'enemy' && !e.isBoss) {
+    drawPixelActor(ctx, R, e, t);
+    const id = e.save?.activeSpirit || e.spirit;
+    if (SPIRITS[id]) {
+      const sp = R.toScreen(e.x + .87, e.z + .05, 1.05 + .12*Math.sin(t*4));
+      const k = Math.max(1,Math.round(R.S/18)), x=Math.round(sp.x), y=Math.round(sp.y);
+      ctx.fillStyle = '#292134';
+      ctx.fillRect(x-3*k,y-2*k,6*k,4*k);
+      ctx.fillStyle = SPIRITS[id].color;
+      ctx.fillRect(x-2*k,y-k,4*k,2*k);
+      if (id === 'moth' || id === 'emberling') {
+        const wing = Math.sin(t*9) > 0 ? -2 : 0;
+        ctx.fillRect(x-5*k,y+wing*k,2*k,2*k);
+        ctx.fillRect(x+3*k,y+wing*k,2*k,2*k);
+      } else if (id === 'geode') ctx.fillRect(x-2*k,y-3*k,3*k,2*k);
+      else ctx.fillRect(x-k,y-4*k,2*k,6*k);
+      ctx.fillStyle = '#fff4cf'; ctx.fillRect(x+k,y-k,k,k);
+    }
+    return;
+  }
   const fn = SHAPES[e.shape] || SHAPES.humanoid;
   const p = R.toScreen(e.x, e.z, e.lift || 0);
   const k = R.S * (e.scale || 1);

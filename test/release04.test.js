@@ -109,3 +109,32 @@ test('gerçek oyuncular üç koltukta önce gelir, ayrıldığında yoldaşlar d
   assert.deepEqual([5,15,25,35,45].map(bossTier),[1,2,3,4,5]);
   assert.deepEqual([5,6,20,40].map(f=>floorBuffs(f).length),[0,1,2,3]);
 });
+
+import { BALANCE } from '../src/data/balance.js';
+import { buyOffer, feedSpirit, offers, openBox, refreshMarket, rerollMarket, selectSpirit } from '../src/systems/Market.js';
+test('vitrin kayıtta sabit, satın alınan eşya tekil ve yeni katta stok yenilenir', () => {
+  const s=Object.assign(newSave('Pazar'),{gold:10000,essence:1000,maxFloor:41});
+  refreshMarket(s); const stock=offers(s);
+  assert.deepEqual(offers(migrateSave(s)),stock);
+  assert.ok(buyOffer(s,0));assert.equal(buyOffer(s,0),false);
+  assert.ok(rerollMarket(s));assert.deepEqual(s.market.sold,[]);
+  s.maxFloor++;refreshMarket(s);assert.equal(s.market.revision,0);
+});
+test('üç kutunun garantisi ve altın eşdeğeri beklenen değeri doğrulanır', () => {
+  const s=Object.assign(newSave('Kutu'),{gold:100000});
+  for(const [id,b] of Object.entries(BALANCE.boxes)){
+    for(let i=0;i<29;i++)assert.equal(openBox(s,id,()=>.99).rank,0);
+    assert.equal(openBox(s,id,()=>.99).rank,2);assert.equal(s.boxPity[id],0);
+    const top=b.top/(1-(1-b.top)**BALANCE.boxPity),mid=(1-top)*b.mid/(1-b.top);
+    const value=b.prizes.reduce((sum,[g,e],i)=>sum+[1-top-mid,mid,top][i]*(g+e*BALANCE.essenceValue),0);
+    assert.ok(value/b.cost<=.6);
+  }
+});
+test('spirit on seviye, tek aktif bonus ve birleşik bekleme sınırı kullanır', () => {
+  const s=Object.assign(newSave('İzi'),{gold:10000,essence:1000});
+  for(let i=0;i<10;i++)assert.ok(feedSpirit(s,'moth'));
+  assert.equal(feedSpirit(s,'moth'),false);assert.equal(gearEffects(s).haste,.12);
+  assert.ok(feedSpirit(s,'wisp'));assert.ok(selectSpirit(s,'wisp'));
+  assert.equal(gearEffects(s).haste,0);assert.ok(gearEffects(s).drop>0);
+  assert.deepEqual(migrateSave(s),s);
+});

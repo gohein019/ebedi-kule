@@ -30,7 +30,7 @@ export function computeStats(save) {
   return {
     maxHp: Math.round((base.hp + (armorMemory?.power || 0) * 2) * c.mult.hp * armor * (1 + bonus.hp)),
     maxMp: Math.round((base.mp + (charm?.power || 0)) * c.mult.mp * (1 + bonus.mp)),
-    atk: Math.round((base.atk + (weaponMemory?.power || 0)) * c.mult.atk * weapon),
+    atk: Math.round((base.atk + (weaponMemory?.power || 0)) * c.mult.atk * weapon * (1 + bonus.atk)),
     def: Math.round((base.def + (armorMemory?.power || 0) / 4) * c.mult.def * armor * (1 + bonus.def)),
     spd: base.spd * c.mult.spd * (fleet ? 1.08 : 1),
     hpRegen: 0.6 + L * 0.08 + (c.id === 'trailwarden' ? base.hp * BALANCE.roleRegen.trailwarden : 0),

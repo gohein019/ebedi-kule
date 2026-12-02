@@ -29,7 +29,7 @@ const projectileView = p => ({
   id: p.id, vx: p.vx, vz: p.vz, x: p.x, z: p.z, y: p.y, color: p.color, size: p.size, trail: p.trail,
 });
 const actorView = (p) => ({
-  ...unitView(p), name: p.save.name, level: p.save.level, classId: p.save.classId,
+  ...unitView(p), spirit: p.save.activeSpirit || undefined, name: p.save.name, level: p.save.level, classId: p.save.classId,
   mp: p.mp, maxMp: p.maxMp, cds: p.cds, casting: p.casting,
   moveSpeed: p.speed(p._worldTime), attackReach: p.attackRange(), rooted: p.rooted(p._worldTime),
   dashActive: !!p.dash, shield: p.shield,

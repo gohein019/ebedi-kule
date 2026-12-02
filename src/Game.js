@@ -6,6 +6,7 @@
 //    • Sv.10 / Sv.25: Meslek Ağacı terfileri
 //    • 40. Kat Bossu sonrası: Herkese Açık Gök Meydanı Lobisi + 41+ Çok Oyunculu
 // ─────────────────────────────────────────────────────────────
+import { refreshMarket } from './systems/Market.js';
 import { chestSpot, deathBurst, floorBuffs, openChest, prepareEnemy, visitChest } from './world/FloorRules.js';
 import { BALANCE } from './data/balance.js';
 import { Renderer } from './core/Renderer.js';
@@ -314,6 +315,7 @@ export class Game {
     this.renderer.setLow(!!(this.net.party || hubIsPublic(hubFloor)));
     this.hubFloor = hubFloor;
     this.save.chest.floor = 0;
+    refreshMarket(this.save);
     this.save.lastHub = Math.max(this.save.lastHub, hubFloor);
     this.save.floor = hubFloor + 1;
     this.persist();
@@ -337,6 +339,9 @@ export class Game {
       { id: 'neris', name: 'Neris', role: 'Hafıza Simsarı', x: W / 2 - 4.1, z: 6.4, facing: 0.4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.neris },
       { id: 'company', name: 'Yolcuların Ocağı', role: 'Yoldaş Kadrosu', x: W / 2 + 4.1, z: 6.4, facing: 2.7, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.company },
       { id: 'fusion', name: 'Hafıza Ocağı', role: '5 Hafızayı Birleştir', x: 5.5, z: H - 7.3, facing: .6, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.neris },
+      { id: 'market', name: 'Arşivci Lâl', role: 'Hafıza Marketi', x: 5.2, z: 13.3, facing: .4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.market },
+      { id: 'boxes', name: 'Anahtarcı Oru', role: 'Mühürlü Kutular', x: W-5.2, z: 13.1, facing: 2.7, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.boxes },
+      { id: 'spirits', name: 'İzi', role: 'Spirit Bahçesi', x: W-5.2, z: H-5.7, facing: 2.8, shape: 'humanoid', scale: .95, look: NPC_LOOKS.spirits },
       { id: 'herald', name: 'Geçit Muhafızı', role: 'Kat Geçitleri', x: W / 2 + 5.2, z: H - 6.5, facing: 2.9, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.herald },
     ];
 
@@ -507,6 +512,7 @@ export class Game {
     if (npc.id === 'master') this.treeModal.open();
     else if (npc.id === 'neris') this.adventureModal.open('forge');
     else if (npc.id === 'fusion') this.adventureModal.open('fusion');
+    else if (['market','boxes','spirits'].includes(npc.id)) this.adventureModal.open(npc.id);
     else if (npc.id === 'company') this.adventureModal.open('party');
     else this.shopModal.open(npc.id);
   }
