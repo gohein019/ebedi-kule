@@ -121,7 +121,7 @@ export class NetClient {
         p.refreshStats();
         this.savedLevel = g.save.level;
       }
-      const skillBar = JSON.stringify([g.save.classId, g.save.skillRanks, g.save.skillGlyphs, g.save.skillLoadouts]);
+      const skillBar = JSON.stringify([g.save.classId, g.save.skillRanks, g.save.skillGlyphs, g.save.skillLoadouts, g.save.gear, p.save.memories?.filter(m => Object.values(g.save.gear).includes(m.id)).map(m => m.attributeRanks), g.save.activeSpirit]);
       if (this.skillBar !== skillBar) {
         this.skillBar = skillBar;
         g.hud.rebuildSkillBar();

@@ -33,7 +33,7 @@ export class Player extends Entity {
     const hpPct = full ? 1 : this.hp / this.maxHp;
     const mpPct = full ? 1 : this.mp / this.maxMp;
     Object.assign(this, { maxHp: s.maxHp, maxMp: s.maxMp, atk: s.atk, def: s.def, spd: s.spd,
-      hpRegen: s.hpRegen, mpRegen: s.mpRegen, crit: s.crit });
+      hpRegen: s.hpRegen, mpRegen: s.mpRegen, crit: s.crit, reflect: s.reflect, dropBonus: s.dropBonus });
     this.hp = Math.max(1, Math.round(this.maxHp * hpPct));
     this.mp = this.maxMp * mpPct;
     this.color = this.cls.color;

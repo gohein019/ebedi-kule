@@ -67,6 +67,9 @@ export const Combat = {
       tgt.alive = false;
       game.onDeath(tgt, src);
     }
+    if (tgt.reflect && src?.alive && src.team !== tgt.team && !opts.secondary) {
+      this.damage(game, tgt, src, amount * tgt.reflect, { secondary: true, noCrit: true, color: '#e1baa1' });
+    }
     if (opts.echo && src?.save && !(src.echoUntil > now)) {
       src.echoUntil = now + 7;
       const { x, z } = tgt;

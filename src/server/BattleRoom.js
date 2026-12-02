@@ -252,7 +252,7 @@ export class BattleRoom {
     const p = record.player;
     const actors = [...this.players.values()].filter(other => other !== record && other.send)
       .map(other => ({ id: other.id, state: actorView(other.player) }));
-    const fields = ['gold', 'level', 'xp', 'killed', 'essence', 'potions'];
+    const fields = ['gold', 'level', 'xp', 'killed', 'essence', 'potions', 'mastery'];
     const progress = record.progress && Object.fromEntries(fields.map(k => [k, p.save[k]]));
     const sent = record.send({
       t: 'battleState', room: this.room, seq, player: { ...actorView(p), ack: record.ack }, actors,

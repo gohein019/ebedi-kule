@@ -1,4 +1,6 @@
-import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS, TIER_COLORS } from '../data/adventure.js';
+import { STAT_LABELS, masteryThreshold } from '../systems/Mastery.js';
+import { BALANCE } from '../data/balance.js';
+import { SLOT_EFFECTS, ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS, TIER_COLORS } from '../data/adventure.js';
 import { activeClassSkill, classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
 import {
   attributeCost, attributeMastery, attributeRank, attributeSlots, attributeSynergies, buyStone, canFuseMemory, effectiveSkill,
@@ -6,7 +8,7 @@ import {
   skillCost, skillLevelRequired, updateLoadout,
 } from '../systems/Adventure.js';
 
-const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti' };
+const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık' };
 const action = (text, cmd, value, disabled = false) =>
   `<button type="button" class="btn-gold" data-action="${cmd}" data-value="${value}" ${disabled ? 'disabled' : ''}>${text}</button>`;
 const block = (title, description, buttons = '') =>
@@ -51,7 +53,7 @@ export class AdventureModal {
       return;
     }
     if (g.net.battle) {
-      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph', 'selectSkill'].includes(command)) {
+      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph', 'selectSkill', 'mastery', 'masteryAuto'].includes(command)) {
         g.net.command('loadout', { operation: command, value });
       }
       return;
@@ -154,6 +156,14 @@ export class AdventureModal {
       ${entries || '<p>Bu kademede birleştirilebilecek Hafıza yok.</p>'}`;
   }
 
+  mastery(s) {
+    if (s.level < 99) return '<p>99. seviyede deneyim kazanarak can, mana, saldırı veya savunmaya kalıcı puan verebilirsin.</p>';
+    return block(`Ustalık · ${s.mastery.points} puan`, `Sonraki puan: ${s.xp} / ${masteryThreshold(s.mastery)} DP. Otomatik dağıtım en az puan verdiğin niteliği seçer.`,
+      action(s.mastery.auto ? 'Otomatik dağıtımı kapat' : 'Otomatik dağıtımı aç', 'masteryAuto', '')) +
+      Object.entries(STAT_LABELS).map(([key,name]) => block(name, `${s.mastery.stats[key]} puan · Puan başına +${BALANCE.statStep[key]} temel ${name.toLowerCase()}`,
+        action('+1 puan ver', 'mastery', key, !s.mastery.points))).join('');
+  }
+
   forge(s) {
     const hub = this.game.mode === 'hub';
     const available = Object.entries(ATTRIBUTES);
@@ -161,23 +171,25 @@ export class AdventureModal {
       available.slice(0, 2).map(([id, a]) => action(a.name, 'gift', id, !hub)).join(''));
     const market = available.map(([id, a]) => block(`${a.name} taşı · ${s.stones[id]} adet`, a.note,
       action('12 altın + 3 öz', 'stone', id, !hub || s.gold < 12 || s.essence < 3))).join('');
-    const weapons = s.memories.filter(item => MEMORIES[item.template].slot === 'weapon').map(item => {
+    const gear = s.memories.map(item => {
+      const slot = MEMORIES[item.template].slot;
+      const note = id => SLOT_EFFECTS[slot]?.[id] ? SLOT_EFFECTS[slot][id] + ' · kademe başına %3' : ATTRIBUTES[id].note;
       const slots = attributeSlots(s, item);
       const synergies = attributeSynergies(item.attributes);
       const loaded = item.attributes.map(id => {
         const rank = attributeRank(item, id);
         const cost = attributeCost(rank), max = attributeMastery(s, item);
-        return block(`${ATTRIBUTES[id].name} · ${['', 'I', 'II', 'III'][rank]}`, ATTRIBUTES[id].note,
+        return block(`${ATTRIBUTES[id].name} · ${['', 'I', 'II', 'III'][rank]}`, note(id),
           action(rank === 3 ? 'Azami' : rank >= max ? 'Ustalık Kapalı' : `Geliştir · 1 taş + ${cost.gold} altın + ${cost.essence} öz`,
             'refine', `${item.id}:${id}`, !hub || rank >= max || !s.stones[id] || s.gold < cost.gold || s.essence < cost.essence)
           + action('Sök · 10 altın', 'unetch', `${item.id}:${id}`, !hub || s.gold < 10));
       }).join('');
-      return `<section class="forge-weapon">${block(MEMORIES[item.template].name, `${item.attributes.length}/${slots} yuva · Kademe ${item.tier + 1}
+      return `<section class="forge-weapon">${block(MEMORIES[item.template].name, `${GEAR_SLOTS[slot]} · ${item.attributes.length}/${slots} yuva · Kademe ${item.tier + 1}
         ${synergies.length ? '<br>' + synergies.join('<br>') : ''}`,
         available.filter(([id]) => !item.attributes.includes(id)).map(([id, a]) =>
-          action(`${a.name} işle`, 'etch', `${item.id}:${id}`, !hub || !s.stones[id] || item.attributes.length >= slots)).join(''))}${loaded}</section>`;
+          action(`${a.name} işle · ${SLOT_EFFECTS[slot]?.[id] || (id === "haste" ? "bekleme" : "vuruş")}`, 'etch', `${item.id}:${id}`, !hub || !s.stones[id] || item.attributes.length >= slots)).join(''))}${loaded}</section>`;
     }).join('');
-    return (hub ? '' : '<p>İşlem için sığınağa dön. İlk tezgâh 5. katın ardından açılır.</p>') + '<p>Kademe II nitelikler için İşlenmiş silah ve 5. kat sığınağı, Kademe III için Yadigâr silah ve 15. kat sığınağı gerekir. Söktüğün nitelikten bir taş geri alırsın.</p>' + gift + weapons + market;
+    return (hub ? '' : '<p>İşlem için sığınağa dön. İlk tezgâh 5. katın ardından açılır.</p>') + '<p>Kademe II nitelikler için İşlenmiş Hafıza ve 5. kat sığınağı, Kademe III için Yadigâr Hafıza ve 15. kat sığınağı gerekir. Söktüğün nitelikten bir taş geri alırsın.</p>' + gift + gear + market;
   }
 
   party(s) {

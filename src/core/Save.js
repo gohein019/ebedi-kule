@@ -1,3 +1,4 @@
+import { settleMastery, STAT_LABELS } from '../systems/Mastery.js';
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
 import { SKILLS } from '../data/skills.js';
 import { classSkillOptions, CLASS_SKILL_SLOTS, CLASSES } from '../data/classes.js';
@@ -42,7 +43,9 @@ export function migrateSave(raw) {
   const floor = Math.max(1, integer(s.floor, 1));
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
-  return {
+  const save = {
+    mastery: { stats: Object.fromEntries(Object.keys(STAT_LABELS).map(k => [k, integer(s.mastery?.stats?.[k])])),
+      points: integer(s.mastery?.points), auto: s.mastery?.auto === true },
     version: 4, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
     level: Math.min(99, Math.max(1, integer(s.level, 1))), xp: integer(s.xp),
     classId: CLASSES[s.classId]?.id || 'novice', floor, maxFloor: Math.max(floor, integer(s.maxFloor, 1)), lastHub,
@@ -63,6 +66,8 @@ export function migrateSave(raw) {
     starterClaimed, nerisGift: !!s.nerisGift,
     recruits, companion: recruits.includes(s.companion) ? s.companion : null,
   };
+  settleMastery(save);
+  return save;
 }
 
 export function loadSave() {

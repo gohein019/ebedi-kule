@@ -377,8 +377,11 @@ export class Game {
       if (goldGain) this.fx.float(victim.x, victim.z - 0.3, `+${goldGain} 🪙`, '#ffd56b', 14, 1.6);
       if (victim.def_?.tactic === 'spore') victim.spore(this);
       awardKill(this, victim);
+      const autoMastery = this.save.level === 99 && this.save.mastery.auto;
+      const beforeThreshold = this.save.xp + xpGain;
       const ups = addXp(this.save, xpGain);
       if (ups > 0) this.onLevelUp(ups);
+      else if (autoMastery && this.save.xp < beforeThreshold) this.player.refreshStats();
 
       if (this.remainingEnemies() === 0) {
         this.onFloorCleared(isBossFloor(this.floor));

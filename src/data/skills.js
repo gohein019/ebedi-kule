@@ -184,6 +184,12 @@ export const SKILLS = {
     effects: { slow: { pct: 0.5, dur: 0.6 } }, color: 0x2ecc71,
     desc: 'Geniş bir alanda 6 sn boyunca düşmanları ezer, seni iyileştirir.',
   },
+  seam_cut: { name: 'Eşik Biçişi', icon: '❖', cd: 5, mana: 18, type: 'cone', range: 4.5, angle: 105, dmg: 1.7, effects: { root: .6 }, color: 0x78dbb8, desc: 'Geniş yaydaki rakipleri keser ve ayaklarını kısa süre bağlar.' },
+  dawn_route: { name: 'Şafak Yolu', icon: '☀', cd: 16, mana: 30, type: 'buff', duration: 4, heal: .17, allyHeal: .19, mods: { spdMult: 1.28 }, color: 0xf7bd7a, desc: 'Yakındaki ekibi iyileştirir ve dört saniye hız kazanırsın.' },
+  gate_crush: { name: 'Kapı Tokmağı', icon: '⬟', cd: 7, mana: 20, type: 'cone', range: 3.4, angle: 95, dmg: 1.65, effects: { stun: .9 }, color: 0xf2bf76, desc: 'Kısa menzilde düşman hattını sersemletir.' },
+  citadel_oath: { name: 'Burç Yemini', icon: '⬢', cd: 18, mana: 30, type: 'buff', duration: 4, mods: { shield: .22, dmgReduce: .15 }, color: 0xefc881, desc: 'Dört saniye boyunca kalkan ve hasar direnci kazanırsın.' },
+  orbit_lance: { name: 'Kutup Mızrağı', icon: '✴', cd: 6, mana: 22, type: 'projectile', speed: 21, range: 14, radius: .45, dmg: 1.65, pierce: true, effects: { slow: { pct: .28, dur: 1.6 } }, color: 0xc1abff, desc: 'Aynı çizgideki düşmanları delip yavaşlatır.' },
+  constellation: { name: 'Takımyıldız', icon: '✧', cd: 13, mana: 32, type: 'circle', at: 'target', castRange: 11, radius: 3, repeat: 3, interval: .55, delay: .45, dmg: .8, color: 0xb6caff, desc: 'Seçtiğin alan art arda üç yıldız darbesi alır.' },
   silver_cross: {
     name: 'Gümüş Kesik', icon: '✦', cd: 4, mana: 9, type: 'cone',
     range: 3.2, angle: 85, dmg: 1.45, color: 0xc9e8db, effects: { slow: { pct: .24, dur: 1.6 } },

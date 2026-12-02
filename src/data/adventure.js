@@ -29,8 +29,13 @@ export const ATTRIBUTES = {
   storm: { name: 'Şimşek', color: 0xffdf78, note: 'Her üçüncü isabet yakındaki bir hedefe sıçrar.' },
   leech: { name: 'Kan Mührü', color: 0xf296a5, note: 'Her üçüncü isabet can yeniler.' },
   fracture: { name: 'Çatlak', color: 0xf9b7a0, note: 'Her üçüncü isabet kısa süre zırhı azaltır.' },
+  haste: { name: 'İvme', color: 0x76e2c3, note: 'Her eşya beceri beklemesini I/II/III için %6/%9/%12 azaltır. Toplam sınır %40.' },
 };
 
+export const SLOT_EFFECTS = {
+  armor: { ember: 'Gelen hasarı yansıtır', frost: 'Savunmayı artırır', storm: 'Savunmayı artırır', leech: 'Azami canı artırır', fracture: 'Gelen hasarı yansıtır' },
+  charm: { ember: 'Hafıza düşme olasılığını artırır', frost: 'Azami manayı artırır', storm: 'Azami manayı artırır', leech: 'Azami manayı artırır', fracture: 'Hafıza düşme olasılığını artırır' },
+};
 export const GLYPHS = {
   ember: { name: 'Kor İzi', color: 0xff8144, note: 'Hasarlı yeteneklere yanma ekler. Okçu ve Korucu Q’su Ateşli Ok olur.' },
   frost: { name: 'Ayaz İzi', color: 0x88ddff, note: 'Hasarlı yetenek hedefi kısa süre yavaşlatır.' },
@@ -61,12 +66,12 @@ const FAMILY_DROPS = {
   spider: 'silk_pin', imp: 'ember_sling', wraith: 'ice_coat', star_mage: 'telescope',
 };
 
-export function memoryReward({ floor, biome, rank, enemy, boss, first, starter, rng = Math.random }) {
+export function memoryReward({ floor, biome, rank, enemy, boss, first, starter, dropBonus = 0, rng = Math.random }) {
   if (starter) return { template: 'bent_blade', tier: 0 };
   if (boss && first) {
     return { template: SIGNATURES[floor] || (floor % 20 === 0 ? 'telescope' : 'star_hook'), tier: floor % 10 === 0 ? 3 : 2 };
   }
-  if (rng() >= (boss ? 0.37 : RANKS[rank || 'normal'].loot)) return null;
+  if (rng() >= (boss ? 0.37 : RANKS[rank || 'normal'].loot) * (1 + dropBonus)) return null;
   const pool = POOLS[biome] || POOLS.astral;
   const familyDrop = FAMILY_DROPS[enemy];
   const template = familyDrop && rng() < 0.65 ? familyDrop : pool[Math.floor(rng() * pool.length)];

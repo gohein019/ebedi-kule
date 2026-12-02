@@ -88,7 +88,7 @@ export function awardKill(game, victim) {
   }
   const starter = game.floor === 1 && !s.starterClaimed && !game.loot.some(drop => drop.starter);
   const drop = memoryReward({ floor: game.floor, biome: game.level.cfg.biome.id,
-    rank: victim.rank, enemy: victim.enemyId, boss: victim.isBoss, first, starter });
+    rank: victim.rank, enemy: victim.enemyId, boss: victim.isBoss, first, starter, dropBonus: game.player.dropBonus });
   if (!drop) return;
   const source = starter ? 'İlk kat' : victim.name;
   if (victim.isBoss) {

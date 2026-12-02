@@ -43,3 +43,35 @@ test('kayıt aktarımı karakteri korur, yabancı dosyayı reddeder ve önceki k
   assert.equal(db.get('kule_save_v1_onceki'),'önceki');
   assert.equal(JSON.parse(db.get('kule_save_v1')).characterId,s.characterId);
 });
+
+import { xpToNext, masteryThreshold, spendMastery, settleMastery } from '../src/systems/Mastery.js';
+import { addMemory, effectiveSkill, equipMemory, etchAttribute, gearEffects } from '../src/systems/Adventure.js';
+import { computeStats } from '../src/systems/Progression.js';
+import { canChangeClass, classSkillOptions } from '../src/data/classes.js';
+test('99 eski deneyimi puana çevirir, elle veya dengeli otomatik dağıtır', () => {
+  const s = migrateSave({ ...newSave('Usta'), version:3, level:99, xp:xpToNext(98)*4 });
+  assert.equal(s.mastery.points,3);
+  const cost=masteryThreshold(s.mastery), start=computeStats(s).maxHp;
+  assert.ok(spendMastery(s,'hp')); assert.equal(computeStats(s).maxHp-start,18);
+  assert.equal(masteryThreshold(s.mastery),cost);
+  s.mastery.auto=true; settleMastery(s); assert.equal(s.mastery.points,0);
+  assert.equal(s.mastery.stats.mp,1); assert.deepEqual(migrateSave(s),s);
+  for (const role of ['trailwarden','bulwark','astralist']) {
+    assert.ok(canChangeClass(s,role,true));
+    assert.equal(canChangeClass(s,role,false), false);
+    assert.equal(classSkillOptions(role,'Q').length,2);
+  }
+});
+test('üç ekipman yuvasında İvme çalışır ve toplam bekleme indirimi %40 ile sınırlıdır', () => {
+  const s = newSave('Saatçi'); s.level=99; s.lastHub=20;
+  const original=effectiveSkill(s,'silver_cross').cd;
+  for(const template of ['bent_blade','guard_coat','silk_pin']){
+    const item=addMemory(s,{template,tier:4,source:'Test'});
+    s.stones.haste++; assert.ok(etchAttribute(s,item.id,'haste')); item.attributeRanks={haste:3};
+    assert.ok(equipMemory(s,item.id));
+  }
+  assert.ok(Math.abs(gearEffects(s).haste-.36)<.00001);
+  assert.ok(Math.abs(effectiveSkill(s,'silver_cross').cd-original*.64)<.00001);
+  s.skillGlyphs.silver_cross='surge';
+  assert.equal(effectiveSkill(s,'silver_cross').cd,original*.6);
+});

@@ -3,6 +3,7 @@
 //  üst kat ve mod göstergesi, boss barı, mini harita, sohbet,
 //  meslek terfi uyarısı ve prototip test konsolu.
 // ─────────────────────────────────────────────────────────────
+import { masteryThreshold } from '../systems/Mastery.js';
 import { effectiveSkill } from '../systems/Adventure.js';
 import { availableAdvancements } from '../data/classes.js';
 import { xpToNext } from '../systems/Progression.js';
@@ -206,7 +207,7 @@ export class HUD {
     document.getElementById('hp-text').textContent = `${Math.round(p.hp)} / ${p.maxHp}` + (p.shield > 0 ? ` (+${Math.round(p.shield)})` : '');
     document.getElementById('mp-fill').style.width = `${(p.mp / p.maxMp) * 100}%`;
     document.getElementById('mp-text').textContent = `${Math.round(p.mp)} / ${p.maxMp}`;
-    const need = xpToNext(s.level);
+    const need = s.level === 99 ? masteryThreshold(s.mastery) : xpToNext(s.level);
     document.getElementById('xp-fill').style.width = `${Math.min(100, (s.xp / need) * 100)}%`;
     document.getElementById('xp-text').textContent = `DP ${Math.round(s.xp)} / ${need}`;
     document.getElementById('gold-val').textContent = s.gold;

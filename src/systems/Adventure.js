@@ -1,3 +1,5 @@
+import { BALANCE } from '../data/balance.js';
+import { settleMastery, spendMastery } from './Mastery.js';
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
 import { classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
@@ -61,11 +63,26 @@ export const attributeRank = (item, key) => item?.attributeRanks?.[key] || 1;
 export const attributeMastery = (save, item) => item.tier >= 2 && save.lastHub >= 15 ? 3
   : item.tier >= 1 && save.lastHub >= 5 ? 2 : 1;
 
+export function gearEffects(save) {
+  const bonus = { hp: 0, mp: 0, def: 0, reflect: save.classId === 'bulwark' ? BALANCE.bulwarkReflect : 0, drop: 0, haste: 0 };
+  const stats = { armor: { ember: 'reflect', frost: 'def', storm: 'def', leech: 'hp', fracture: 'reflect' },
+    charm: { ember: 'drop', frost: 'mp', storm: 'mp', leech: 'mp', fracture: 'drop' } };
+  for (const slot of Object.keys(GEAR_SLOTS)) {
+    const item = equipped(save, slot);
+    for (const key of item?.attributes || []) {
+      const rank = attributeRank(item, key);
+      if (key === 'haste') bonus.haste += BALANCE.haste[rank];
+      else if (stats[slot]?.[key]) bonus[stats[slot][key]] += BALANCE.attributeStep * rank;
+    }
+  }
+  return bonus;
+}
+
 export function attributeCost(rank) { return { gold: rank * 20, essence: rank * 3 }; }
 
 export function etchAttribute(save, id, attribute) {
   const item = save.memories.find(entry => entry.id === id && entry.owner === save.characterId);
-  if (!item || MEMORIES[item.template].slot !== 'weapon' || !Object.hasOwn(ATTRIBUTES, attribute) || !save.stones[attribute]) return false;
+  if (!item || !Object.hasOwn(ATTRIBUTES, attribute) || !save.stones[attribute]) return false;
   if (item.attributes.includes(attribute) || item.attributes.length >= attributeSlots(save, item)) return false;
   save.stones[attribute]--;
   item.attributes.push(attribute);
@@ -160,6 +177,12 @@ export function upgradeSkill(save, id) {
 export const glyphAvailable = (save, glyph) => !GLYPHS[glyph]?.floor || save.bossClaims.includes(GLYPHS[glyph].floor);
 
 export function updateLoadout(save, command, value) {
+  if (command === 'mastery') return spendMastery(save, value);
+  if (command === 'masteryAuto' && save.level === 99) {
+    save.mastery.auto = !save.mastery.auto;
+    settleMastery(save);
+    return true;
+  }
   if (command === 'equip') return equipMemory(save, Number(value));
   if (command === 'salvage') return salvageMemory(save, Number(value));
   if (command === 'lock') {
@@ -215,6 +238,7 @@ export function effectiveSkill(save, id) {
     s.effects.slow = { pct: 0.27, dur: 2.0 };
     s.color = GLYPHS.frost.color;
   }
+  s.cd = Math.max(base.cd * (1 - BALANCE.hasteCap), s.cd * (1 - Math.min(BALANCE.hasteCap, gearEffects(save).haste)));
   return s;
 }
 
