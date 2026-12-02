@@ -9,6 +9,7 @@
 import { CLASSES } from '../data/classes.js';
 import { Projectile } from '../entities/Projectile.js';
 import { CLASS_LOOKS } from '../entities/Models.js';
+import { readBattleFrame } from './BattleWire.js';
 import { lerp, rand, pick } from '../core/math.js';
 
 const BOT_PROFILES = [
@@ -34,6 +35,14 @@ export class NetClient {
     this.party = '';
     this.serverSeq = -1;
     this.reconnect = 0;
+    this.definitions = new Map();
+    this.units = new Map();
+    this.ping = null;
+    this.pingIn = 0;
+    this.moveSerial = 0;
+    this.prediction = null;
+    this.authority = null;
+    window.addEventListener('pagehide', () => this.flushSave());
     try { this.resumeKey = sessionStorage.getItem('kule_room_session'); } catch { /* oturum depolaması yok */ }
     if (!this.resumeKey) {
       this.resumeKey = globalThis.crypto?.randomUUID?.() || `session-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -46,6 +55,9 @@ export class NetClient {
     this.battle = battle;
     this.battleReady = false;
     this.serverSeq = -1;
+    this.definitions.clear();
+    this.units.clear();
+    this.prediction = this.authority = null;
     this.peers.clear();
     this.setupBots(room);
     if (!this.ws || this.ws.readyState > 1) this.connect();
@@ -69,24 +81,30 @@ export class NetClient {
       ws.onopen = () => {
         this.connected = true;
         this.serverSeq = -1;
+        this.definitions.clear();
+        this.pingIn = 0;
         if (this.room) this.sendJoin();
       };
       ws.onmessage = (ev) => {
         try { this.onMessage(JSON.parse(ev.data)); } catch { /* yok say */ }
       };
-      ws.onclose = () => { this.connected = false; this.battleReady = false; this.reconnect = 1.2; };
+      ws.onclose = () => { this.connected = false; this.battleReady = false; this.reconnect = 1.2; this.ping = null; this.prediction = this.authority = null; };
       ws.onerror = () => { this.connected = false; };
     } catch { this.connected = false; }
   }
 
   sendJoin() {
     this.send({ t: 'join', room: this.room,
-      ...(this.battle ? { resumeKey: this.resumeKey, save: this.game.save } : { state: this.snapshot() }),
+      ...(this.battle ? { resumeKey: this.resumeKey, save: this.game.save, wire: 1 } : { state: this.snapshot() }),
     });
   }
 
   command(action, data = {}) {
     if (!this.battleReady) return;
+    if (action === 'move' || action === 'stop') {
+      data.serial = ++this.moveSerial;
+      this.prediction = action === 'move' ? data : null;
+    }
     this.send({ t: 'battleCommand', room: this.room, action, ...data });
   }
 
@@ -95,23 +113,40 @@ export class NetClient {
     this.serverSeq = message.seq;
     const g = this.game, p = g.player;
     this.battleReady = true;
-    if (message.save) {
-      g.save = p.save = message.save;
-      p.refreshStats();
-      g.hud.rebuildSkillBar();
-      g.persist();
-      if (g.adventureModal.isOpen) g.adventureModal.render();
+    if (message.save || message.progress) {
+      const previous = g.save;
+      if (message.save) g.save = p.save = message.save;
+      else Object.assign(g.save, message.progress);
+      if (message.save || previous !== p.save || g.save.level !== this.savedLevel) {
+        p.refreshStats();
+        this.savedLevel = g.save.level;
+      }
+      const skillBar = JSON.stringify([g.save.classId, g.save.skillRanks, g.save.skillGlyphs, g.save.skillLoadouts]);
+      if (this.skillBar !== skillBar) {
+        this.skillBar = skillBar;
+        g.hud.rebuildSkillBar();
+      }
+      if (!this.saveTimer) this.saveTimer = setTimeout(() => this.flushSave(), 500);
+      if (g.adventureModal.isOpen && message.save) g.adventureModal.render();
     }
     const actor = message.player;
-    const { stunned, ...playerView } = actor;
+    const { stunned, x, z, ...playerView } = actor;
     Object.assign(p, playerView);
-    const previousUnits = new Map(g.units.filter(unit => unit !== p).map(unit => [unit.id, unit]));
-    g.units = [p, ...message.units.map(state => {
-      const old = previousUnits.get(state.id);
-      const u = { ...state, tx: state.x, tz: state.z, stunned: () => state.stunned };
-      if (old) { u.x = old.x; u.z = old.z; }
-      return u;
-    })];
+    const error = Math.hypot(x - p.x, z - p.z);
+    if (!this.authority || error > 2.25 || actor.dashActive) { p.x = x; p.z = z; }
+    this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, reach: actor.attackReach ?? p.basic.range, ack: actor.ack };
+    const next = new Map();
+    for (const state of message.units) {
+      const previous = this.units.get(state.id);
+      const u = previous || { stunned() { return this.stunFlag; } };
+      const { stunned: stunFlag, ...data } = state;
+      const oldX = u.x, oldZ = u.z;
+      Object.assign(u, data, { tx: state.x, tz: state.z, stunFlag });
+      if (previous) { u.x = oldX; u.z = oldZ; }
+      next.set(state.id, u);
+    }
+    this.units = next;
+    g.units = [p, ...next.values()];
     g.boss = g.units.find(u => u.isBoss) || null;
     const previousCompanion = g.companion;
     g.companion = g.units.find(u => u.isCompanion && u.owner === p.id) || null;
@@ -119,12 +154,54 @@ export class NetClient {
     const actorIds = new Set(message.actors.map(actor => actor.id));
     for (const id of this.peers.keys()) if (!actorIds.has(id)) this.peers.delete(id);
     for (const peer of message.actors) this.upsertPeer(peer.id, peer.state);
-    g.projectiles = message.projectiles.map(state => Object.assign(Object.create(Projectile.prototype), state));
+    const oldProjectiles = new Map(g.projectiles.map(pr => [pr.id, pr]));
+    g.projectiles = message.projectiles.map(state => {
+      const pr = oldProjectiles.get(state.id) || Object.create(Projectile.prototype);
+      return Object.assign(pr, state);
+    });
     Object.assign(g.fx, { zones: message.zones, lines: message.lines, rings: message.rings, slashes: message.slashes });
     g.level.portal.active = message.portal;
     g.floorEvent = message.event;
     g.floorGoal = message.goal;
     g.loot = message.drops;
+  }
+
+  flushSave() {
+    if (!this.saveTimer) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.game.persist();
+  }
+
+  predictMove(dt) {
+    const a = this.authority, p = this.game.player;
+    if (!a || !p.alive || !this.battleReady) return;
+    const input = this.prediction;
+    let x = a.x, z = a.z;
+    if (input && !a.stunned && !a.dash && !this.game.anyModalOpen()) {
+      const target = this.units.get(input.target);
+      if (!input.target || target?.alive) {
+        const goal = target || input;
+        const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz);
+        const stop = target ? a.reach + target.radius : 0.15;
+        if (d > stop && Math.hypot(p.x - a.x, p.z - a.z) < 1.25) {
+          const step = Math.min(d - stop, a.speed * dt);
+          x = p.x + dx / d * step;
+          z = p.z + dz / d * step;
+          p.facing = Math.atan2(dz, dx);
+          p.moving = true;
+          p.walkPhase += dt * a.speed * 2;
+        }
+      }
+    }
+    if (x !== a.x || z !== a.z) {
+      p.x = x; p.z = z;
+      this.game.level.resolve(p);
+    } else {
+      const factor = Math.min(1, dt * (input && a.ack !== input.serial ? 4 : 20));
+      p.x = lerp(p.x, a.x, factor);
+      p.z = lerp(p.z, a.z, factor);
+    }
   }
 
   send(obj) {
@@ -144,10 +221,18 @@ export class NetClient {
     if (m.room && m.room !== this.room) return;
     switch (m.t) {
       case 'welcome': this.myId = m.id; break;
+      case 'pong': {
+        if (m.at !== this.pingAt) break;
+        const elapsed = performance.now() - m.at;
+        this.ping = this.ping == null ? elapsed : this.ping * .7 + elapsed * .3;
+        break;
+      }
+      case 'battleFrame': if (this.battle && m.seq > this.serverSeq) this.applyBattleState(readBattleFrame(m, this.definitions)); break;
       case 'battleState': if (this.battle) this.applyBattleState(m); break;
       case 'battleToast': this.game.hud.toast(m.text); break;
       case 'castAccepted': this.game.hud.flashSlot(m.slot); break;
       case 'battleTransfer': {
+        this.flushSave();
         this.game.save = this.game.player.save = m.save;
         if (m.hub) this.game.enterHub(m.hub);
         else this.game.enterFloor(m.floor);
@@ -215,13 +300,6 @@ export class NetClient {
     if (!room || !room.startsWith('hub:') || room === 'hub:0') return;
     const hubNum = parseInt(room.split(':')[1], 10);
     if (hubNum < 40) return;
-    if (this.battle) {
-      for (const u of this.game.units) {
-        if (u.tx === undefined) continue;
-        u.x = lerp(u.x, u.tx, Math.min(1, dt * 20));
-        u.z = lerp(u.z, u.tz, Math.min(1, dt * 20));
-      }
-    }
     const L = this.game.level;
     for (const bp of BOT_PROFILES) {
       const cls = CLASSES[bp.classId];
@@ -241,6 +319,12 @@ export class NetClient {
       this.reconnect -= dt;
       if (this.reconnect <= 0) { this.reconnect = 1.5; this.connect(); }
     }
+    this.pingIn -= dt;
+    if (this.pingIn <= 0 && this.connected) {
+      this.pingIn = 2;
+      this.pingAt = performance.now();
+      this.send({ t: 'ping', at: this.pingAt });
+    }
     this.sendTimer -= dt;
     if (this.sendTimer <= 0 && this.connected && !this.battle) {
       this.sendTimer = 0.08;
@@ -253,6 +337,11 @@ export class NetClient {
       p.attackAnim = Math.max(0, p.attackAnim - dt * 3);
     }
     if (this.battle) {
+      this.predictMove(dt);
+      for (const pr of this.game.projectiles) {
+        if (!pr.id) continue;
+        pr.x += pr.vx * dt; pr.z += pr.vz * dt;
+      }
       for (const u of this.game.units) {
         if (u.tx === undefined) continue;
         u.x = lerp(u.x, u.tx, Math.min(1, dt * 20));
