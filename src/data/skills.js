@@ -120,8 +120,8 @@ export const SKILLS = {
   },
   wolf_companion: {
     name: 'Kurt Yoldaş', icon: '🐺', cd: 35, mana: 40, type: 'summon',
-    unit: 'wolf', count: 2, duration: 30, color: 0xb0b0b0,
-    desc: '30 sn boyunca seninle avlanan 2 dev kurt çağırır.',
+    unit: 'wolf', count: 2, duration: 12, color: 0xb0b0b0,
+    desc: '12 sn boyunca yakınında kalan 2 kurt çağırır. Bosslara hasarları sınırlıdır.',
   },
   poison_blade: {
     name: 'Zehirli Bıçak', icon: '🧪', cd: 3, mana: 10, type: 'projectile',
