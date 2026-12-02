@@ -2,8 +2,11 @@
 import { Combat } from '../systems/Combat.js';
 import { rgba } from '../core/math.js';
 
+let nextProjectileId = 0;
+
 export class Projectile {
   constructor(o) {
+    this.id = ++nextProjectileId;
     this.x = o.x; this.z = o.z; this.y = o.y ?? 1.0;
     const a = o.angle;
     this.angle = a;
@@ -78,6 +81,13 @@ export class Projectile {
     }
     const p = R.toScreen(this.x, this.z, this.y);
     const r = R.S * 0.42 * this.size;
+    if (R.low) {
+      c.drawImage(R.lightSprite(rgba(this.color, .8)), p.x - r, p.y - r, r * 2, r * 2);
+      c.fillStyle = '#fff3cf';
+      c.fillRect(p.x - 1.2, p.y - 1.2, 2.4, 2.4);
+      c.restore();
+      return;
+    }
     const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
     g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.35, rgba(this.color, 0.9)); g.addColorStop(1, rgba(this.color, 0));
     c.fillStyle = g;
