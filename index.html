@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ebedi Kule — Fantastik MOBA Kule Tırmanışı RPG</title>
-  <meta name="description" content="MOBA bakış açılı fantastik kule tırmanışı prototipi: 13 sınıflı meslek ağacı, her 5 katta boss ve sığınak, 40. seviye sonrası herkese açık çok oyunculu lobi." />
+  <meta name="description" content="MOBA bakış açılı fantastik kule tırmanışı prototipi: 19 sınıflı meslek ağacı, her 5 katta boss ve sığınak, 40. seviye sonrası herkese açık çok oyunculu lobi." />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -14,10 +14,10 @@
   <main id="title-screen" class="title-screen">
     <div class="title-backdrop"></div>
     <section class="title-panel">
-      <div class="crest">KULE YANKILARI · 0.3</div>
+      <div class="crest">KULE YANKILARI · 0.4</div>
       <h1>EBEDİ KULE</h1>
       <p class="subtitle">
-        Katlardan topladığın Hafızaları kuşan, yeteneklerine İz işle ve seçtiğin yoldaşla kuleye tırman. Arkadaşınla başlamak için aynı parti kodunu yaz.
+        Katlardan topladığın Hafızaları kuşan, yeteneklerine İz işle ve yoldaşlarınla kuleye tırman. Arkadaşınla başlamak için aynı parti kodunu yaz.
       </p>
 
       <div class="title-form">
@@ -27,12 +27,18 @@
         <input id="party-code" type="text" maxlength="12" autocomplete="off" placeholder="Arkadaşınla aynı kodu yaz">
         <button id="btn-continue" class="btn-primary hidden"></button>
         <button id="btn-new-game" class="btn-primary">🗡️ Kuleye Adım At (Yeni Oyun)</button>
+        <div class="save-tools">
+          <button id="export-save" class="btn-ghost">Kaydı dışa aktar</button>
+          <button id="import-save" class="btn-ghost">Kaydı içe aktar</button>
+          <input id="save-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div id="save-status" role="status"></div>
         <button id="btn-reset-save" class="btn-ghost hidden">Kaydı Sıfırla</button>
       </div>
 
       <div class="feature-strip">
         <div><b>MOBA Kontrolü</b><span>Sağ tık yürü &amp; saldır · Q W E R yetenekler</span></div>
-        <div><b>16 Meslek</b><span>Sv.10 temel · Sv.25 ihtisas · Sv.40 ustalık</span></div>
+        <div><b>19 Meslek</b><span>Sv.10 temel · Sv.25 ihtisas · Sv.40 ustalık · Sv.99 eşik</span></div>
         <div><b>Miniboss ve ana boss</b><span>Her beş katın ardından sığınak</span></div>
       </div>
     </section>
@@ -51,16 +57,23 @@
       </div>
 
       <div class="top-actions">
+        <button id="hud-settings" class="hud-btn" aria-expanded="false" aria-controls="hud-settings-panel">Arayüz <span id="chat-badge" hidden></span></button>
         <button id="btn-open-tree" class="hud-btn" title="Meslek Ağacı [C]">
           🌿 Meslek Ağacı <kbd>C</kbd>
           <span id="adv-badge" class="adv-dot hidden">!</span>
         </button>
         <button id="btn-adventure" class="hud-btn" title="Hafızalar ve yetenekler [I]">Hafızalar <kbd>I</kbd></button>
         <button id="btn-cam-lock" class="hud-btn" title="Kamera Kilidi [Y]">🎥 Kamera <kbd>Y</kbd></button>
-        <button id="btn-dev-toggle" class="hud-btn" title="Prototip Test Araçları [`]">⚙️ Test</button>
+        <button id="btn-dev-toggle" class="hud-btn hidden" title="Prototip Test Araçları [`]">⚙️ Test</button>
       </div>
     </header>
 
+    <section id="hud-settings-panel" class="hud-settings hidden" aria-label="Arayüz ayarları">
+      <div class="hud-settings-head"><b>Arayüz</b><button id="hud-settings-close" aria-label="Ayarları kapat">×</button></div>
+      <div id="hud-panel-options"></div>
+      <label>Ölçek <output id="hud-scale-value"></output><input id="hud-scale" type="range" min="60" max="110" step="5"></label>
+      <button id="hud-toggle-all">Tümünü gizle [H]</button>
+    </section>
     <div id="adventure-event" class="adventure-event hidden"></div>
     <div id="party-status" class="party-status hidden"></div>
 

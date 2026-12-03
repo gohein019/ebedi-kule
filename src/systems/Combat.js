@@ -1,4 +1,6 @@
 // Hasar, iyileştirme ve durum efektleri — tek merkez.
+import { canFightInRift } from '../world/Rift.js';
+import { BALANCE } from '../data/balance.js';
 import { attributeRank } from './Adventure.js';
 import { angleTo, dist, hex } from '../core/math.js';
 
@@ -12,6 +14,7 @@ export const Combat = {
    */
   damage(game, src, tgt, raw, opts = {}) {
     if (!tgt || !tgt.alive) return 0;
+    if (!canFightInRift(src, tgt)) return 0;
     if (tgt.invulnerable) return 0;
     const now = game.time;
     if (tgt.mod('invuln')) {
@@ -19,6 +22,7 @@ export const Combat = {
       return 0;
     }
     let amount = raw * (src ? src.mod('atkMult') : 1);
+    if (src?.floorBuffs?.includes('rage') && src.hp < src.maxHp * BALANCE.floorBuffs.lowHp) amount *= 1 + BALANCE.floorBuffs.rage;
     let crit = false;
     if (src && src.crit && !opts.noCrit && Math.random() < src.crit) { amount *= 1.8; crit = true; }
     const defense = tgt.def * (tgt.exposedUntil > now ? tgt.exposedFactor ?? 0.74 : 1);
@@ -66,6 +70,9 @@ export const Combat = {
       tgt.hp = 0;
       tgt.alive = false;
       game.onDeath(tgt, src);
+    }
+    if (tgt.reflect && src?.alive && src.team !== tgt.team && !opts.secondary) {
+      this.damage(game, tgt, src, amount * tgt.reflect, { secondary: true, noCrit: true, color: '#e1baa1' });
     }
     if (opts.echo && src?.save && !(src.echoUntil > now)) {
       src.echoUntil = now + 7;
@@ -131,7 +138,7 @@ export const Combat = {
 
   /** Durum efektleri uygula. */
   applyEffects(game, src, tgt, effects) {
-    if (!effects || !tgt.alive) return;
+    if (!effects || !tgt.alive || !canFightInRift(src,tgt)) return;
     const now = game.time;
     const resist = tgt.isBoss ? 0.3 : 1;
     if (effects.stun) {

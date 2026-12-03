@@ -2,6 +2,7 @@ services:
   - type: web
     name: ebedi-kule
     runtime: node
+    region: frankfurt
     plan: free
     buildCommand: echo "Bagimlilik yok - hazir"
     startCommand: node server.mjs

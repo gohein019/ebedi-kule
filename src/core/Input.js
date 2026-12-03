@@ -42,5 +42,5 @@ export class Input {
 
 function isTyping(e) {
   const t = e.target;
-  return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  return t && (t.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(t.tagName));
 }

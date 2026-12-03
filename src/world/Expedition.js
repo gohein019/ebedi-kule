@@ -1,3 +1,4 @@
+import { BALANCE } from '../data/balance.js';
 import { MEMORIES, RANKS, TIER_COLORS, memoryReward } from '../data/adventure.js';
 import { angleTo, dist, seeded } from '../core/math.js';
 import { Combat } from '../systems/Combat.js';
@@ -39,8 +40,8 @@ export function encounterPlan(level, floor, seed = Math.floor(Math.random() * 2 
 
 export function goalRemaining(game) {
   if (game.floorGoal === 'bounty') return game.units.filter(u => u.alive && u.mark).length;
-  if (game.floorGoal === 'escort') return game.units.filter(u => u.alive && (u.mark || u.team === 'enemy' && u.aggro)).length;
-  return game.units.filter(u => u.alive && u.team === 'enemy').length;
+  if (game.floorGoal === 'escort') return game.units.filter(u => u.alive && !u.riftGuard && (u.mark || u.team === 'enemy' && u.aggro)).length;
+  return game.units.filter(u => u.alive && !u.riftGuard && u.team === 'enemy').length;
 }
 
 export function makeEvent(level, type) {
@@ -82,13 +83,13 @@ export function awardKill(game, victim) {
   const first = victim.isBoss && !s.bossClaims.includes(game.floor);
   if (first) {
     s.bossClaims.push(game.floor);
-    s.essence += game.floor % 10 === 0 ? 9 : 6;
+    s.essence += (game.floor % 10 === 0 ? 9 : 6) + ((victim.bossTier || 1) - 1) * BALANCE.boss.essence;
   } else if (victim.rank === 'elite') {
     s.essence += 2;
   }
   const starter = game.floor === 1 && !s.starterClaimed && !game.loot.some(drop => drop.starter);
   const drop = memoryReward({ floor: game.floor, biome: game.level.cfg.biome.id,
-    rank: victim.rank, enemy: victim.enemyId, boss: victim.isBoss, first, starter });
+    rank: victim.rank, enemy: victim.enemyId, boss: victim.isBoss, first, starter, dropBonus: game.player.dropBonus });
   if (!drop) return;
   const source = starter ? 'İlk kat' : victim.name;
   if (victim.isBoss) {

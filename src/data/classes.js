@@ -155,6 +155,27 @@ export const CLASSES = {
     skills: { Q: 'twin_spark', W: 'frost_nova', E: 'blink', R: 'starfall' },
   },
 
+  trailwarden: {
+    id: 'trailwarden', name: 'Eşik Gezgini', tier: 4, parent: 'wayfarer', reqLevel: 99,
+    role: 'Çok Yönlü · Sefer Şifası', icon: '❖', color: 0x70dbc3,
+    desc: 'Geçitler arasında şifa taşır. Pasif olarak her saniye temel canının %0,3’ünü yeniler.',
+    mult: { hp: 1.37, mp: 1.4, atk: 1.34, def: 1.25, spd: 1.1 }, basic: { range: 3.5, rate: 1.2 },
+    skills: { Q: 'seam_cut', W: 'dawn_route', E: 'tumble', R: 'holy_hammer' },
+  },
+  bulwark: {
+    id: 'bulwark', name: 'Son Burç', tier: 4, parent: 'bastion', reqLevel: 99,
+    role: 'Tank · Misilleme', icon: '⬟', color: 0xe5ad69,
+    desc: 'Ağır zırhına gelen doğrudan hasarın %7’sini düşmana geri yollar.',
+    mult: { hp: 1.82, mp: 1, atk: 1.13, def: 1.77, spd: 1.02 }, basic: { range: 2.9, rate: 1.1 },
+    skills: { Q: 'gate_crush', W: 'citadel_oath', E: 'charge', R: 'rally' },
+  },
+  astralist: {
+    id: 'astralist', name: 'Gök Atlasçısı', tier: 4, parent: 'starweaver', reqLevel: 99,
+    role: 'Menzilli · Yörünge Kontrolü', icon: '☄', color: 0xc6a1ff,
+    desc: 'Yıldız haritası her saniye temel manasının %1,4’ünü geri kazandırır.',
+    mult: { hp: .96, mp: 1.75, atk: 1.57, def: .94, spd: 1.08 }, basic: { range: 8.8, rate: 1.14, projectile: true, projColor: 0xcab5ff },
+    skills: { Q: 'orbit_lance', W: 'constellation', E: 'blink', R: 'starfall' },
+  },
 };
 
 export const CLASS_LIST = Object.values(CLASSES);
@@ -178,6 +199,9 @@ export function lineage(classId) {
 }
 
 const variants = {
+  trailwarden: { Q:'barbed_arrow', W:'iron_circle', E:'blink', R:'twin_spark' },
+  bulwark: { Q:'silver_cross', W:'shield_stance', E:'guard_step', R:'holy_hammer' },
+  astralist: { Q:'fireball', W:'rift_field', E:'tumble', R:'firestorm' },
   novice: { Q: 'silver_cross', W: 'rally', E: 'guard_step', R: 'twin_spark' },
   warrior: { Q:'silver_cross', W:'iron_circle', E:'guard_step', R:'rally' },
   paladin: { Q:'holy_bolt', W:'iron_circle', E:'guard_step', R:'rally' },
@@ -212,5 +236,6 @@ export function activeClassSkill(save, slot) {
 export function canChangeClass(save, classId, atHub = false) {
   const cls = CLASSES[classId];
   if (!cls || save.level < cls.reqLevel || save.classId === classId) return false;
+  if (cls.tier === 4) return atHub;
   return cls.parent === save.classId || atHub && save.level >= 40 && cls.tier > 0;
 }

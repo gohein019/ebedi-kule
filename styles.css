@@ -445,7 +445,7 @@ button, input { font-family: inherit; color: inherit; }
 
 @media (max-width: 900px) {
   .tree-layout { grid-template-columns: 1fr; }
-  .minimap-wrap { display: none; }
+  .minimap-wrap { bottom: 146px; }
   .bars-stack { min-width: 220px; }
 }
 
@@ -491,3 +491,38 @@ button, input { font-family: inherit; color: inherit; }
 .forge-weapon { border: 1px solid #574934; border-radius: 6px; margin-bottom: 10px; padding: 5px; }
 .tree-diagram { overflow: auto; }
 .tier-row[data-tier="3"] .tier-group { flex-wrap: wrap; }
+
+.save-tools { display: flex; gap: .5rem; justify-content: center; }
+#save-status { color: #d6c69d; font-size: .85rem; }
+#save-status:empty { display: none; }
+
+.hud { --hud-scale: .75; }
+.hud [data-hud-panel], .top-actions, .adventure-event { zoom: var(--hud-scale); }
+.hud [data-panel-state="small"] { zoom: calc(var(--hud-scale) * .72); }
+.hud [data-panel-state="closed"], .hud-concealed [data-hud-panel], .hud-concealed .adventure-event,
+.hud-concealed #boss-bar, .hud-concealed .top-actions button:not(#hud-settings), .hud-concealed #interact-prompt { display: none !important; }
+.hud-concealed .top-actions { margin-left: auto; }
+#chat-box[data-panel-state="small"] :is(#chat-input,#chat-log) { display: none; }
+.hud-settings { pointer-events: auto; position:absolute; top: 48px; right:15px; z-index:14; width:min(260px,90vw);
+  padding: 12px; border:1px solid #8b7353; border-radius:7px; background:#211d19; box-shadow:var(--shadow); }
+.hud-settings label,.hud-settings-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:5px 0; }
+.hud-settings input[type="range"] { min-width:0; width:45%; accent-color:#dac088; }
+.hud-settings select,.hud-settings button { color:#f0dfbf; background:#352e26; border:1px solid #7a6a53; border-radius:4px; padding:3px 7px; cursor:pointer; }
+#chat-badge { color:#291e16; background:#efba72; border-radius:12px; padding:1px 5px; font-size:10px; }
+.hud-concealed #toast { visibility:hidden; }
+@media (max-width:900px) {
+  .top-bar { gap:5px; padding:8px; }
+  .loc-box { max-width:49vw; }
+  .loc-row,.top-actions { flex-wrap:wrap; }
+  .top-actions { justify-content:flex-end; max-width:48vw; gap:4px; }
+  .minimap-wrap,.chat-box { bottom:145px; }
+  .chat-box { max-width:37vw; }
+  .party-status { max-width:40vw; }
+  .adventure-event { max-width:48vw; }
+  .tree-diagram { overflow:auto; }
+}
+@media (max-height:720px) {
+  .title-screen { overflow:auto; }
+  .title-panel { margin:auto; }
+  .adventure-body { max-height:50vh; }
+}

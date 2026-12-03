@@ -121,7 +121,7 @@ export class NetClient {
         p.refreshStats();
         this.savedLevel = g.save.level;
       }
-      const skillBar = JSON.stringify([g.save.classId, g.save.skillRanks, g.save.skillGlyphs, g.save.skillLoadouts]);
+      const skillBar = JSON.stringify([g.save.classId, g.save.skillRanks, g.save.skillGlyphs, g.save.skillLoadouts, g.save.gear, p.save.memories?.filter(m => Object.values(g.save.gear).includes(m.id)).map(m => m.attributeRanks), g.save.activeSpirit]);
       if (this.skillBar !== skillBar) {
         this.skillBar = skillBar;
         g.hud.rebuildSkillBar();
@@ -130,8 +130,15 @@ export class NetClient {
       if (g.adventureModal.isOpen && message.save) g.adventureModal.render();
     }
     const actor = message.player;
-    const { stunned, x, z, ...playerView } = actor;
-    Object.assign(p, playerView);
+    const { x, z, stunned } = actor;
+    for (const key of ['hp', 'maxHp', 'mp', 'maxMp', 'alive', 'facing', 'moving', 'walkPhase',
+      'attackAnim', 'flash', 'casting', 'shield', 'cds']) p[key] = actor[key];
+    // Ağ kimliği ve görsel durum yerel Entity metotlarından ayrı kalır.
+    this.actorId = actor.id;
+    p.netBuffs = actor.buffs || [];
+    p.inRift = !!actor.inRift;
+    p.netCombo = actor.comboSlot ? { slot:actor.comboSlot, stage:actor.comboStage } : null;
+    g.rift = message.rift || null;
     const error = Math.hypot(x - p.x, z - p.z);
     if (!this.authority || error > 2.25 || actor.dashActive) { p.x = x; p.z = z; }
     this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, reach: actor.attackReach ?? p.basic.range, ack: actor.ack };
@@ -148,9 +155,8 @@ export class NetClient {
     this.units = next;
     g.units = [p, ...next.values()];
     g.boss = g.units.find(u => u.isBoss) || null;
-    const previousCompanion = g.companion;
-    g.companion = g.units.find(u => u.isCompanion && u.owner === p.id) || null;
-    if (!g.companion && previousCompanion) g.companion = { ...previousCompanion, alive: false };
+    g.companions = g.units.filter(u => u.isCompanion && u.owner === this.actorId);
+    g.floorChest = message.chest || null;
     const actorIds = new Set(message.actors.map(actor => actor.id));
     for (const id of this.peers.keys()) if (!actorIds.has(id)) this.peers.delete(id);
     for (const peer of message.actors) this.upsertPeer(peer.id, peer.state);
@@ -211,7 +217,7 @@ export class NetClient {
   snapshot() {
     const p = this.game.player;
     return {
-      name: p.save.name, classId: p.save.classId, level: p.save.level,
+      titleId:p.save.title || undefined, spirit: p.save.activeSpirit || undefined, name: p.save.name, classId: p.save.classId, level: p.save.level,
       x: +p.x.toFixed(2), z: +p.z.toFixed(2), facing: +p.facing.toFixed(2),
       moving: p.moving, hp: Math.round(p.hp), maxHp: p.maxHp,
     };
@@ -229,6 +235,14 @@ export class NetClient {
       }
       case 'battleFrame': if (this.battle && m.seq > this.serverSeq) this.applyBattleState(readBattleFrame(m, this.definitions)); break;
       case 'battleState': if (this.battle) this.applyBattleState(m); break;
+      case 'joinRejected':
+        this.leave();
+        this.game.mode = 'title';
+        this.game.hud.show(false);
+        this.game.setupTitleScreen();
+        document.getElementById('title-screen').classList.remove('hidden');
+        document.getElementById('save-status').textContent = m.text;
+        break;
       case 'battleToast': this.game.hud.toast(m.text); break;
       case 'castAccepted': this.game.hud.flashSlot(m.slot); break;
       case 'battleTransfer': {
@@ -272,6 +286,8 @@ export class NetClient {
       this.peers.set(id, p);
       this.game.hud.addChat('Sistem', `${s.name} katıldı.`, 'sys');
     }
+    p.titleId = s.titleId;
+    p.spirit = s.spirit;
     p.name = s.name; p.level = s.level; p.classId = s.classId;
     p.color = cls.color; p.look = s.look || CLASS_LOOKS[cls.id] || CLASS_LOOKS.novice;
     p.tx = s.x; p.tz = s.z; p.facing = s.facing; p.moving = s.moving;

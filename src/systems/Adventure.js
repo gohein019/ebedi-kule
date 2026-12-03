@@ -1,3 +1,7 @@
+import { PACTS, TITLES } from '../data/traditions.js';
+import { SPIRITS } from '../data/economy.js';
+import { BALANCE } from '../data/balance.js';
+import { settleMastery, spendMastery } from './Mastery.js';
 import { ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS } from '../data/adventure.js';
 import { classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
@@ -61,11 +65,31 @@ export const attributeRank = (item, key) => item?.attributeRanks?.[key] || 1;
 export const attributeMastery = (save, item) => item.tier >= 2 && save.lastHub >= 15 ? 3
   : item.tier >= 1 && save.lastHub >= 5 ? 2 : 1;
 
+export function gearEffects(save) {
+  const bonus = { hp: 0, mp: 0, atk: 0, def: 0, reflect: save.classId === 'bulwark' ? BALANCE.bulwarkReflect : 0, drop: 0, haste: 0 };
+  const title = TITLES[save.title], pact = PACTS[save.pact];
+  if (title && title.earned(save)) bonus[title.stat] += BALANCE.titleBonus;
+  if (pact) { bonus[pact.stat] += BALANCE.pactGain; bonus.hp -= BALANCE.pactHealth; }
+  const spirit = SPIRITS[save.activeSpirit];
+  if (spirit) bonus[spirit.stat] += (save.spirits?.[save.activeSpirit] || 0) * BALANCE.spirits.step;
+  const stats = { armor: { ember: 'reflect', frost: 'def', storm: 'def', leech: 'hp', fracture: 'reflect' },
+    charm: { ember: 'drop', frost: 'mp', storm: 'mp', leech: 'mp', fracture: 'drop' } };
+  for (const slot of Object.keys(GEAR_SLOTS)) {
+    const item = equipped(save, slot);
+    for (const key of item?.attributes || []) {
+      const rank = attributeRank(item, key);
+      if (key === 'haste') bonus.haste += BALANCE.haste[rank];
+      else if (stats[slot]?.[key]) bonus[stats[slot][key]] += BALANCE.attributeStep * rank;
+    }
+  }
+  return bonus;
+}
+
 export function attributeCost(rank) { return { gold: rank * 20, essence: rank * 3 }; }
 
 export function etchAttribute(save, id, attribute) {
   const item = save.memories.find(entry => entry.id === id && entry.owner === save.characterId);
-  if (!item || MEMORIES[item.template].slot !== 'weapon' || !Object.hasOwn(ATTRIBUTES, attribute) || !save.stones[attribute]) return false;
+  if (!item || !Object.hasOwn(ATTRIBUTES, attribute) || !save.stones[attribute]) return false;
   if (item.attributes.includes(attribute) || item.attributes.length >= attributeSlots(save, item)) return false;
   save.stones[attribute]--;
   item.attributes.push(attribute);
@@ -113,12 +137,17 @@ export function buyStone(save, attribute) {
 export function recruit(save, id) {
   const companion = COMPANIONS[id];
   if (!companion || save.lastHub < companion.hub) return false;
+  if (save.companions.includes(id)) {
+    save.companions = save.companions.filter(member => member !== id);
+    return true;
+  }
+  if (save.companions.length >= BALANCE.party.limit - 1) return false;
   if (!save.recruits.includes(id)) {
     if (save.gold < companion.cost) return false;
     save.gold -= companion.cost;
     save.recruits.push(id);
   }
-  save.companion = save.companion === id ? null : id;
+  save.companions.push(id);
   return true;
 }
 
@@ -160,6 +189,16 @@ export function upgradeSkill(save, id) {
 export const glyphAvailable = (save, glyph) => !GLYPHS[glyph]?.floor || save.bossClaims.includes(GLYPHS[glyph].floor);
 
 export function updateLoadout(save, command, value) {
+  if (command === 'title' && Object.hasOwn(TITLES,value) && TITLES[value].earned(save)) {
+    save.title = save.title === value ? null : value;
+    return true;
+  }
+  if (command === 'mastery') return spendMastery(save, value);
+  if (command === 'masteryAuto' && save.level === 99) {
+    save.mastery.auto = !save.mastery.auto;
+    settleMastery(save);
+    return true;
+  }
   if (command === 'equip') return equipMemory(save, Number(value));
   if (command === 'salvage') return salvageMemory(save, Number(value));
   if (command === 'lock') {
@@ -191,6 +230,7 @@ export function effectiveSkill(save, id) {
   const rank = skillRank(save, id);
   const glyph = save.skillGlyphs?.[id];
   const s = { ...base, rank, glyph, effects: { ...base.effects } };
+  if (s.combo) s.desc += ' İlk vuruştan sonra tuşa 0,27–0,95 sn içinde yeniden basarak ikinci ve üçüncü kesiği yap.';
   if (s.dmg) s.dmg *= 1 + Math.min(2, rank - 1) * .10 + Math.max(0, rank - 3) * .045;
   if (s.heal) s.heal = Math.min(1, s.heal * (1 + (rank - 1) * .045));
   s.cd *= 1 - (rank - 1) * .026;
@@ -215,6 +255,7 @@ export function effectiveSkill(save, id) {
     s.effects.slow = { pct: 0.27, dur: 2.0 };
     s.color = GLYPHS.frost.color;
   }
+  s.cd = Math.max(base.cd * (1 - BALANCE.hasteCap), s.cd * (1 - Math.min(BALANCE.hasteCap, gearEffects(save).haste)));
   return s;
 }
 

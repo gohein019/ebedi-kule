@@ -1,4 +1,6 @@
 // Oyuncu karakteri: MOBA kontrolü (sağ tık yürü/saldır), QWER yetenekler.
+import { canFightInRift } from '../world/Rift.js';
+import { BALANCE } from '../data/balance.js';
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
 import { activeClassSkill, CLASSES } from '../data/classes.js';
@@ -33,7 +35,7 @@ export class Player extends Entity {
     const hpPct = full ? 1 : this.hp / this.maxHp;
     const mpPct = full ? 1 : this.mp / this.maxMp;
     Object.assign(this, { maxHp: s.maxHp, maxMp: s.maxMp, atk: s.atk, def: s.def, spd: s.spd,
-      hpRegen: s.hpRegen, mpRegen: s.mpRegen, crit: s.crit });
+      hpRegen: s.hpRegen, mpRegen: s.mpRegen, crit: s.crit, reflect: s.reflect, dropBonus: s.dropBonus });
     this.hp = Math.max(1, Math.round(this.maxHp * hpPct));
     this.mp = this.maxMp * mpPct;
     this.color = this.cls.color;
@@ -65,12 +67,17 @@ export class Player extends Entity {
     const id = this.skillIn(slot);
     if (!id || !this.alive) return;
     const s = effectiveSkill(this.save, id);
-    if (this.cds[slot] > 0) { game.hud.toast('Yetenek hazır değil'); return; }
+    const chain = this.combo;
+    const next = s.combo && chain?.id === id && chain.slot === slot && game.time >= chain.from && game.time <= chain.until;
+    if (next) { s.mana = Math.ceil(s.mana * BALANCE.combo.mana); s.dmg *= BALANCE.combo.damage[chain.stage-1]; }
+    if (!next && this.cds[slot] > 0) { game.hud.toast('Yetenek hazır değil'); return; }
     if (this.mp < s.mana) { game.hud.toast('Yetersiz mana'); return; }
     if (this.stunned(game.time)) return;
-    if (SkillSystem.cast(game, this, id, wx, wz)) {
+    if (SkillSystem.cast(game, this, id, wx, wz, s)) {
       this.mp -= s.mana;
-      this.cds[slot] = s.cd;
+      if (!next) this.cds[slot] = s.cd;
+      const stage = next ? chain.stage + 1 : 1;
+      this.combo = s.combo && stage < 3 ? { id, slot, stage, from: game.time + BALANCE.combo.earliest, until: game.time + BALANCE.combo.latest } : null;
       game.hud.flashSlot(slot);
       return true;
     }
@@ -94,6 +101,7 @@ export class Player extends Entity {
     this.updateCommon(dt, now);
     Combat.tickDots(game, this);
     if (!this.alive) return;
+    if (this.combo && (now > this.combo.until || this.skillIn(this.combo.slot) !== this.combo.id)) this.combo = null;
     this.casting = Math.max(0, this.casting - dt);
     for (const k of SLOTS) this.cds[k] = Math.max(0, this.cds[k] - dt);
     this.hp = Math.min(this.maxHp, this.hp + this.hpRegen * dt * (game.inCombat ? 1 : 4));
@@ -104,11 +112,11 @@ export class Player extends Entity {
     if (this.stunned(now)) { this.moving = false; return; }
 
     // hedef ölü ise bırak
-    if (this.attackTarget && !this.attackTarget.alive) this.attackTarget = null;
+    if (this.attackTarget && (!this.attackTarget.alive || !canFightInRift(this,this.attackTarget))) this.attackTarget = null;
 
     // boştayken menzildeki düşmanı otomatik hedefle (MOBA auto-acquire)
     if (!this.attackTarget && !this.moveTarget && game.mode === 'floor') {
-      const near = game.nearestEnemy(this.x, this.z, this.attackRange() + 1.5);
+      const near = game.nearestEnemy(this.x, this.z, this.attackRange() + 1.5, this);
       if (near) this.attackTarget = near;
     }
 

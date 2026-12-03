@@ -3,6 +3,10 @@
 //  üst kat ve mod göstergesi, boss barı, mini harita, sohbet,
 //  meslek terfi uyarısı ve prototip test konsolu.
 // ─────────────────────────────────────────────────────────────
+import { BUFF_NAMES } from '../world/FloorRules.js';
+import { COMPANIONS } from '../data/adventure.js';
+import { HudLayout } from './HudLayout.js';
+import { masteryThreshold } from '../systems/Mastery.js';
 import { effectiveSkill } from '../systems/Adventure.js';
 import { availableAdvancements } from '../data/classes.js';
 import { xpToNext } from '../systems/Progression.js';
@@ -26,6 +30,7 @@ export class HUD {
     this.toastTimer = null;
     this.bannerTimer = null;
 
+    this.layout = new HudLayout(this.root);
     this.bindStatic();
   }
 
@@ -38,6 +43,7 @@ export class HUD {
       this.game.camera.locked = !this.game.camera.locked;
       this.toast(this.game.camera.locked ? 'Kamera kilitlendi [Y]' : 'Serbest kamera [Y]');
     };
+    document.getElementById('btn-dev-toggle').classList.toggle('hidden', !this.game.devMode);
     document.getElementById('btn-dev-toggle').onclick = () => this.devPanel.classList.toggle('hidden');
     document.getElementById('pot-hp').onclick = () => this.game.player.usePotion(this.game, 'hp');
     document.getElementById('pot-mp').onclick = () => this.game.player.usePotion(this.game, 'mp');
@@ -54,6 +60,7 @@ export class HUD {
     });
 
     // Prototip hızlı test butonları
+    if (!this.game.devMode) return;
     const dev = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
     dev('dev-lv5', () => this.game.cheatGainLevels(5));
     dev('dev-gold', () => { this.game.save.gold += 500; this.game.persist(); this.toast('+500 Altın'); });
@@ -72,6 +79,7 @@ export class HUD {
 
   focusChat() {
     if (this.chatBox.classList.contains('hidden')) return false;
+    this.layout.reveal('chat');
     this.chatInput.focus();
     return true;
   }
@@ -137,6 +145,7 @@ export class HUD {
   }
 
   addChat(name, text, cls = '') {
+    if (cls !== 'sys') this.layout.message();
     const row = document.createElement('div');
     row.className = 'chat-row ' + cls;
     row.innerHTML = cls === 'sys'
@@ -170,30 +179,37 @@ export class HUD {
         : `🗡️ TEK OYUNCULU (${g.floor}/${SINGLEPLAYER_CAP})`;
       modeEl.className = 'mode-pill ' + (mp ? 'mp' : 'sp');
       const left = g.level.portal.active ? 0 : g.remainingEnemies();
-      objEl.textContent = mp && !g.net.battleReady ? 'Ortak karşılaşmaya bağlanılıyor…' : left > 0
+      objEl.textContent = mp && !g.net.battleReady ? 'Sunucuya bağlanılıyor · Sunucu uyanıyorsa yaklaşık bir dakika sürebilir…' : left > 0
         ? (g.boss && g.boss.alive ? `${isMainBossFloor(g.floor) ? 'Ana Boss' : 'Miniboss'} · ${g.boss.name}${g.boss.hp < g.boss.maxHp * 0.5 ? ' · İkinci faz' : ''}` : g.floorGoal === 'bounty' ? `Av · İşaretli Seçkinler: ${left}`
           : g.floorGoal === 'escort' ? `Geçit Baskını · Muhafız ve peşindeki düşmanlar: ${left}` : `Kalan Düşman: ${left}`)
         : `✓ Kat temizlendi! Kuzeydeki geçide ilerle`;
       this.chatBox.classList.toggle('hidden', !mp);
     }
 
+    if (g.mode === 'hub' && g.net.room && !g.net.connected) modeEl.textContent = 'Sunucuya bağlanılıyor · Sunucu uyanıyor olabilir…';
     if (g.net.room && g.net.ping != null) modeEl.textContent += ` · ${Math.round(g.net.ping)} ms`;
     const event = document.getElementById('adventure-event');
     const activeEvent = g.floorEvent && !g.floorEvent.used && !s.eventClaims.includes(g.floor) && !g.level.portal.active;
     event.classList.toggle('hidden', !activeEvent);
     if (activeEvent) event.textContent = g.floorEvent.name + ' · yakında [F]';
     const party = document.getElementById('party-status');
-    party.classList.toggle('hidden', !g.companion);
-    if (g.companion) {
-      const u = g.companion;
-      party.textContent = u.alive ? `${u.name} · ${u.profile.role} · ${Math.ceil(u.hp)} / ${u.maxHp} Can` : `${u.name} düştü · sonraki katta geri döner`;
+    const allies = (g.companions || []);
+    const members = [s.name, ...[...g.net.peers.values()].map(p => p.name)];
+    for (const id of s.companions) {
+      const profile = COMPANIONS[id], unit = allies.find(u => u.name === profile.name);
+      const state = unit?.alive ? `${Math.ceil(unit.hp)}/${unit.maxHp} Can` : g.mode === 'hub' ? 'hazır' : 'yedek / dinleniyor';
+      members.push(`${profile.name} · ${state}`);
     }
+    party.classList.toggle('hidden', members.length < 2);
+    party.textContent = members.join('  ·  ');
+    if (g.mode === 'floor' && g.floorBuffs?.length) objEl.textContent += ' · ' + g.floorBuffs.map(id => BUFF_NAMES[id]).join(' / ');
+    if (g.floorChest && !s.chest.opened) objEl.textContent += ' · Kat sandığı [F]';
 
     // Boss barı
     const bossWrap = document.getElementById('boss-bar');
     if (g.boss && g.boss.alive && g.mode === 'floor') {
       bossWrap.classList.remove('hidden');
-      document.getElementById('boss-name').textContent = `${g.boss.name} — ${g.boss.title}`;
+      document.getElementById('boss-name').textContent = `T${g.boss.bossTier} · ${g.boss.name} — ${g.boss.title}${g.boss.bossTier >= 3 && g.boss.hp <= g.boss.maxHp * .25 ? " · Üçüncü faz" : ""}`;
       document.getElementById('boss-fill').style.width = `${(g.boss.hp / g.boss.maxHp) * 100}%`;
     } else bossWrap.classList.add('hidden');
 
@@ -203,7 +219,7 @@ export class HUD {
     document.getElementById('hp-text').textContent = `${Math.round(p.hp)} / ${p.maxHp}` + (p.shield > 0 ? ` (+${Math.round(p.shield)})` : '');
     document.getElementById('mp-fill').style.width = `${(p.mp / p.maxMp) * 100}%`;
     document.getElementById('mp-text').textContent = `${Math.round(p.mp)} / ${p.maxMp}`;
-    const need = xpToNext(s.level);
+    const need = s.level === 99 ? masteryThreshold(s.mastery) : xpToNext(s.level);
     document.getElementById('xp-fill').style.width = `${Math.min(100, (s.xp / need) * 100)}%`;
     document.getElementById('xp-text').textContent = `DP ${Math.round(s.xp)} / ${need}`;
     document.getElementById('gold-val').textContent = s.gold;
@@ -221,6 +237,9 @@ export class HUD {
       if (cd > 0.05) {
         o.cd.style.display = 'flex';
         o.cd.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1);
+        const stage = g.net.battle ? (p.netCombo?.slot === slot && p.netCombo.stage)
+          : (p.combo?.slot === slot && g.time >= p.combo.from && g.time <= p.combo.until && p.combo.stage+1);
+        if (stage) o.cd.textContent = stage === 2 ? 'II' : 'III';
       } else o.cd.style.display = 'none';
     }
 
@@ -230,7 +249,7 @@ export class HUD {
     treeBtn.classList.toggle('pulse', adv.length > 0);
     document.getElementById('adv-badge').classList.toggle('hidden', adv.length === 0);
 
-    this.drawMinimap();
+    if (this.layout.visible('map')) this.drawMinimap();
   }
 
   drawMinimap() {

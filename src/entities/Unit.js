@@ -1,9 +1,11 @@
 // Yapay zekâ kontrollü birimler: düşmanlar, çağrılan müttefikler ve bosslar.
+import { canFightInRift } from '../world/Rift.js';
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
 import { Combat } from '../systems/Combat.js';
 import { RANKS } from '../data/adventure.js';
-import { ENEMIES } from '../data/enemies.js';
+import { BALANCE } from '../data/balance.js';
+import { bossTier, TIER_PATTERNS, ENEMIES } from '../data/enemies.js';
 import { lookForEnemy, BOSS_LOOKS } from './Models.js';
 import { rand, pick, angleTo, dist } from '../core/math.js';
 
@@ -48,6 +50,7 @@ export class Unit extends Entity {
     let best = null, bd = Infinity;
     for (const u of game.units) {
       if (!u.alive || u.team === this.team || u.targetable === false) continue;
+      if (!canFightInRift(this,u)) continue;
       if (this.isBoss && !u.save) continue;
       if (this.owner && dist(this.owner.x, this.owner.z, u.x, u.z) > 13) continue;
       const d = (u.x - this.x) ** 2 + (u.z - this.z) ** 2;
@@ -70,6 +73,7 @@ export class Unit extends Entity {
     this.updateCommon(dt, now);
     Combat.tickDots(game, this);
     if (!this.alive) return;
+    if (this.aggro && this.floorBuffs?.includes('regen')) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * BALANCE.floorBuffs.regen * dt);
     if (this.ttl) {
       this.ttl -= dt;
       if (this.ttl <= 0) { this.alive = false; game.fx.burst(this.x, this.z, this.color, 10); return; }
@@ -114,6 +118,7 @@ export class Unit extends Entity {
       if (this.attackCd <= 0) {
         this.windup = this.projectile ? 0.35 : 0.3;
         this.attackAnim = 1;
+        if (this.isBoss) game.fx.line(this.x, this.z, this.facing, this.range + .6, 1.4, this.windup);
         this.attackCd = 1 / this.rate;
       }
     }
@@ -187,7 +192,9 @@ export class Boss extends Unit {
     super(def.shape === 'skeleton' ? 'skel_archer' : 'goblin', o);
     const sc = o.statScale;
     this.isBoss = true;
+    this.bossTier = bossTier(o.floor);
     this.bossDef = def;
+    this.patterns = [...def.patterns, ...TIER_PATTERNS.slice(0, this.bossTier - 1)];
     this.name = def.name; this.title = def.title;
     this.shape = def.shape; this.color = def.color; this.scale = def.scale;
     this.look = { ...(BOSS_LOOKS[o.floor] || {}) };
@@ -219,12 +226,17 @@ export class Boss extends Unit {
       game.renderer.addShake(0.5);
       game.hud.banner(`${this.name} öfkelendi!`, 'boss');
     }
+    if (!this.thirdPhase && this.bossTier >= 3 && this.hp <= this.maxHp * BALANCE.boss.thirdHealth) {
+      this.thirdPhase = true;
+      this.runPattern('crownbreak', game);
+      game.hud.banner(`${this.name} · Üçüncü faz`, 'boss');
+    }
     if (this.charging) return this.updateCharge(dt, game);
     super.update(dt, game);
     if (!this.aggro || this.stunned(now)) return;
-    this.patternCd -= dt * (this.enraged ? 1.5 : 1);
+    this.patternCd -= dt * (this.enraged ? 1.5 : 1) * (1 + (this.bossTier - 1) * BALANCE.boss.tempo) * (this.thirdPhase ? BALANCE.boss.thirdTempo : 1);
     if (this.patternCd <= 0 && this.windup <= 0) {
-      const pats = this.bossDef.patterns;
+      const pats = this.patterns;
       const p = pats[this.patternIdx++ % pats.length];
       this.runPattern(p, game);
       this.patternCd = rand(3.2, 4.5);
@@ -238,6 +250,17 @@ export class Boss extends Unit {
     const team = this.team;
     const fx = game.fx;
     switch (p) {
+      case 'relay': case 'crownbreak': case 'spiral': case 'horizon': {
+        const base = angleTo(this.x, this.z, tgt.x, tgt.z);
+        const count = p === 'crownbreak' ? 5 : p === 'relay' ? 3 : 4;
+        for (let i = 0; i < count; i++) {
+          const angle = base + i * (p === 'relay' ? .32 : 2 * Math.PI / count);
+          const reach = p === 'horizon' ? 5 : p === 'spiral' ? i + 1 : 2.5;
+          this.markedZone(game, tgt.x + Math.cos(angle)*reach, tgt.z + Math.sin(angle)*reach,
+            p === 'crownbreak' ? 1.7 : 1.4, .9 + i * .21, 0xf3aa8b, 1.5);
+        }
+        break;
+      }
       case 'chain': this.chainStrike(game, tgt); break;
       case 'bells': this.bellStrike(game, tgt); break;
       case 'web': this.webStrike(game, tgt); break;
@@ -272,9 +295,10 @@ export class Boss extends Unit {
         break;
       }
       case 'barrage': {
+        fx.ring(this.x, this.z, 3.2, this.bossDef.color, .8);
         const waves = this.enraged ? 3 : 2;
         for (let w = 0; w < waves; w++) {
-          setTimeoutGame(game, w * 0.5, () => {
+          setTimeoutGame(game, .8 + w * 0.5, () => {
             if (!this.alive) return;
             const n = 14, off = w * 0.22;
             for (let i = 0; i < n; i++) {
