@@ -136,6 +136,9 @@ export class NetClient {
     // Ağ kimliği ve görsel durum yerel Entity metotlarından ayrı kalır.
     this.actorId = actor.id;
     p.netBuffs = actor.buffs || [];
+    p.inRift = !!actor.inRift;
+    p.netCombo = actor.comboSlot ? { slot:actor.comboSlot, stage:actor.comboStage } : null;
+    g.rift = message.rift || null;
     const error = Math.hypot(x - p.x, z - p.z);
     if (!this.authority || error > 2.25 || actor.dashActive) { p.x = x; p.z = z; }
     this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, reach: actor.attackReach ?? p.basic.range, ack: actor.ack };
@@ -214,7 +217,7 @@ export class NetClient {
   snapshot() {
     const p = this.game.player;
     return {
-      spirit: p.save.activeSpirit || undefined, name: p.save.name, classId: p.save.classId, level: p.save.level,
+      titleId:p.save.title || undefined, spirit: p.save.activeSpirit || undefined, name: p.save.name, classId: p.save.classId, level: p.save.level,
       x: +p.x.toFixed(2), z: +p.z.toFixed(2), facing: +p.facing.toFixed(2),
       moving: p.moving, hp: Math.round(p.hp), maxHp: p.maxHp,
     };
@@ -283,6 +286,7 @@ export class NetClient {
       this.peers.set(id, p);
       this.game.hud.addChat('Sistem', `${s.name} katıldı.`, 'sys');
     }
+    p.titleId = s.titleId;
     p.spirit = s.spirit;
     p.name = s.name; p.level = s.level; p.classId = s.classId;
     p.color = cls.color; p.look = s.look || CLASS_LOOKS[cls.id] || CLASS_LOOKS.novice;

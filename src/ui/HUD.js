@@ -237,6 +237,9 @@ export class HUD {
       if (cd > 0.05) {
         o.cd.style.display = 'flex';
         o.cd.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1);
+        const stage = g.net.battle ? (p.netCombo?.slot === slot && p.netCombo.stage)
+          : (p.combo?.slot === slot && g.time >= p.combo.from && g.time <= p.combo.until && p.combo.stage+1);
+        if (stage) o.cd.textContent = stage === 2 ? 'II' : 'III';
       } else o.cd.style.display = 'none';
     }
 

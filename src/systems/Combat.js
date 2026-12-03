@@ -1,4 +1,5 @@
 // Hasar, iyileştirme ve durum efektleri — tek merkez.
+import { canFightInRift } from '../world/Rift.js';
 import { BALANCE } from '../data/balance.js';
 import { attributeRank } from './Adventure.js';
 import { angleTo, dist, hex } from '../core/math.js';
@@ -13,6 +14,7 @@ export const Combat = {
    */
   damage(game, src, tgt, raw, opts = {}) {
     if (!tgt || !tgt.alive) return 0;
+    if (!canFightInRift(src, tgt)) return 0;
     if (tgt.invulnerable) return 0;
     const now = game.time;
     if (tgt.mod('invuln')) {
@@ -136,7 +138,7 @@ export const Combat = {
 
   /** Durum efektleri uygula. */
   applyEffects(game, src, tgt, effects) {
-    if (!effects || !tgt.alive) return;
+    if (!effects || !tgt.alive || !canFightInRift(src,tgt)) return;
     const now = game.time;
     const resist = tgt.isBoss ? 0.3 : 1;
     if (effects.stun) {

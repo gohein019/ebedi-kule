@@ -6,6 +6,8 @@
 //    • Sv.10 / Sv.25: Meslek Ağacı terfileri
 //    • 40. Kat Bossu sonrası: Herkese Açık Gök Meydanı Lobisi + 41+ Çok Oyunculu
 // ─────────────────────────────────────────────────────────────
+import { TITLES } from './data/traditions.js';
+import { awardRift, canFightInRift, enterRift, leaveRiftArea, rollRift } from './world/Rift.js';
 import { refreshMarket } from './systems/Market.js';
 import { chestSpot, deathBurst, floorBuffs, openChest, prepareEnemy, visitChest } from './world/FloorRules.js';
 import { BALANCE } from './data/balance.js';
@@ -244,6 +246,8 @@ export class Game {
     this.loot = [];
     this.companions = [];
     this.floorChest = null;
+    this.rift = null;
+    if (this.player) { this.player.inRift = false; this.player.combo = null; this.player.netCombo = null; }
     this.floorBuffs = [];
     this.partySize = 1;
     this.floorEvent = null;
@@ -283,6 +287,7 @@ export class Game {
     const floor = this.floor, p = this.player;
     const cfg = this.level.cfg;
     this.floorBuffs = floorBuffs(floor);
+    this.rift = rollRift(this.level,floor);
     this.partySize = 1 + (p ? this.save.companions.length : 0);
     if (p && visitChest(this.save, floor)) this.floorChest = chestSpot(this.level);
     if (p) this.persist();
@@ -340,6 +345,7 @@ export class Game {
       { id: 'neris', name: 'Neris', role: 'Hafıza Simsarı', x: W / 2 - 4.1, z: 6.4, facing: 0.4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.neris },
       { id: 'company', name: 'Yolcuların Ocağı', role: 'Yoldaş Kadrosu', x: W / 2 + 4.1, z: 6.4, facing: 2.7, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.company },
       { id: 'fusion', name: 'Hafıza Ocağı', role: '5 Hafızayı Birleştir', x: 5.5, z: H - 7.3, facing: .6, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.neris },
+      { id: 'pact', name: 'Nakışçı Vey', role: 'Parazit Sözleşmeleri', x: W/2, z: H-5.8, facing: 1.4, shape: 'humanoid', scale: 1.05, look: { ...NPC_LOOKS.market, body: 0x66404f, trim: 0xe87f91 } },
       { id: 'market', name: 'Arşivci Lâl', role: 'Hafıza Marketi', x: 5.2, z: 13.3, facing: .4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.market },
       { id: 'boxes', name: 'Anahtarcı Oru', role: 'Mühürlü Kutular', x: W-5.2, z: 13.1, facing: 2.7, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.boxes },
       { id: 'spirits', name: 'İzi', role: 'Spirit Bahçesi', x: W-5.2, z: H-5.7, facing: 2.8, shape: 'humanoid', scale: .95, look: NPC_LOOKS.spirits },
@@ -383,6 +389,7 @@ export class Game {
       return;
     }
 
+    if (victim.riftGuard) { awardRift(this); return; }
     if (victim.team === 'enemy') {
       if (!this.sharedRewards) deathBurst(this, victim);
       if (victim.isBoss) for (const unit of this.units) if (unit.encounterAdd) unit.alive = false;
@@ -477,17 +484,17 @@ export class Game {
   pickUnit(wx, wz, team) {
     let best = null, bd = 1.5;
     for (const u of this.units) {
-      if (!u.alive || (team && u.team !== team)) continue;
+      if (!u.alive || (team && u.team !== team) || !canFightInRift(this.player,u)) continue;
       const d = dist(wx, wz, u.x, u.z) - u.radius;
       if (d < bd) { bd = d; best = u; }
     }
     return best;
   }
 
-  nearestEnemy(x, z, maxDist) {
+  nearestEnemy(x, z, maxDist, source = this.player) {
     let best = null, bd = maxDist;
     for (const u of this.units) {
-      if (!u.alive || u.team !== 'enemy') continue;
+      if (!u.alive || u.team !== 'enemy' || !canFightInRift(source,u)) continue;
       const d = dist(x, z, u.x, u.z);
       if (d < bd) { bd = d; best = u; }
     }
@@ -513,7 +520,7 @@ export class Game {
     if (npc.id === 'master') this.treeModal.open();
     else if (npc.id === 'neris') this.adventureModal.open('forge');
     else if (npc.id === 'fusion') this.adventureModal.open('fusion');
-    else if (['market','boxes','spirits'].includes(npc.id)) this.adventureModal.open(npc.id);
+    else if (['market','boxes','spirits','pact'].includes(npc.id)) this.adventureModal.open(npc.id);
     else if (npc.id === 'company') this.adventureModal.open('party');
     else this.shopModal.open(npc.id);
   }
@@ -522,6 +529,8 @@ export class Game {
     if (this.floorChest && !this.save.chest.opened && dist(this.player.x, this.player.z, this.floorChest.x, this.floorChest.z) < 3) {
       return this.net.battle ? this.net.command('chest') : openChest(this);
     }
+    if (this.rift && !this.save.riftClaims.includes(this.floor) && dist(this.player.x,this.player.z,this.rift.x,this.rift.z)<3)
+      return this.net.battle ? this.net.command('rift') : enterRift(this,this.player);
     if (this.net.battle && this.floorEvent && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) return this.net.command('interact');
     if (activateEvent(this)) return;
     if (this.mode === 'hub') {
@@ -556,8 +565,10 @@ export class Game {
       this.render(dt);
       if (ts >= this.nextHudAt) { this.hud.update(); this.nextHudAt = ts + 75; }
     } catch (error) {
-      if (!this.lastFrameError || ts - this.lastFrameError > 2000) console.error('Oyun karesi', error);
-      this.lastFrameError = ts;
+      if (!this.lastFrameError || ts - this.lastFrameError > 2000) {
+        console.error('Oyun karesi', error);
+        this.lastFrameError = ts;
+      }
     } finally {
       requestAnimationFrame((t) => this.loop(t));
     }
@@ -569,6 +580,7 @@ export class Game {
     for (const tm of this.timers) if (this.time >= tm.at) { tm.done = true; tm.fn(); }
     this.timers = this.timers.filter((t) => !t.done);
 
+    leaveRiftArea(this);
     this.level.update(dt, this);
 
     for (const u of this.units) u.update(dt, this);
@@ -622,6 +634,7 @@ export class Game {
     // Etkileşim ipucu
     const nearNpc = this.mode === 'hub' ? this.nearestNpc(3.2) : null;
     if (nearNpc) this.hud.setPrompt(`[F] veya Tıkla — ${nearNpc.name} (${nearNpc.role})`);
+    else if (this.rift && !this.save.riftClaims.includes(this.floor) && dist(this.player.x,this.player.z,this.rift.x,this.rift.z)<3) this.hud.setPrompt('[F] Yarığa meydan oku');
     else if (this.floorChest && !this.save.chest.opened && dist(this.player.x, this.player.z, this.floorChest.x, this.floorChest.z) < 3) this.hud.setPrompt('[F] Kat sandığını aç');
     else if (this.floorEvent && !this.floorEvent.used && !this.save.eventClaims.includes(this.floor) && !pt.active && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) this.hud.setPrompt(`[F] · ${this.floorEvent.name} · ${this.floorEvent.note}`);
     else if (pt.active && dist(this.player.x, this.player.z, pt.x, pt.z) < 3.4) this.hud.setPrompt(`Geçide yürü — ${pt.label}`);
@@ -707,6 +720,12 @@ export class Game {
 
     // Işık üstü efektler, isimlikler ve hasar sayıları
     drawExpedition(this, R);
+    if (this.rift && !this.save.riftClaims.includes(this.floor)) {
+      const r = this.rift;
+      R.groundCircle(r.x,r.z,BALANCE.rift.radius,'#78589b19','#b598da',1);
+      R.groundCircle(r.x,r.z,1.1,'#3f294f88','#e9b6f7',2);
+      R.text(p.inRift ? 'Yarık · Halkadan çıkarak çekil' : 'Yarık · [F] Meydan oku', r.x,r.z,1.1,{color:'#edc9ff',size:12});
+    }
     const chest = this.floorChest;
     if (chest && !this.save.chest.opened) {
       const sp = R.toScreen(chest.x, chest.z), k = Math.max(1, Math.round(R.S / 16));
@@ -726,7 +745,7 @@ export class Game {
     // Oyuncu
     R.bar(p.x, p.z, 2.25, 54, p.hp / p.maxHp, '#52e07a');
     R.bar(p.x, p.z, 2.13, 54, p.mp / p.maxMp, '#59b4ff', 'rgba(0,0,0,0.6)', 3);
-    R.text(`Sv.${this.save.level} ${p.name}`, p.x, p.z, 2.52, { size: 11, color: '#e9ffe9' });
+    R.text(`${TITLES[this.save.title]?.name ? TITLES[this.save.title].name + ' · ' : ''}Sv.${this.save.level} ${p.name}`, p.x, p.z, 2.52, { size: 11, color: '#e9ffe9' });
     if (p.bubble && p.bubble.until > this.time) {
       R.text(`«${p.bubble.text}»`, p.x, p.z, 2.95, { size: 12, color: '#fff6cc' });
     }
@@ -756,7 +775,7 @@ export class Game {
       if (R.offscreen(a.x, a.z, 4)) continue;
       const cls = CLASSES[a.classId] || CLASSES.novice;
       R.bar(a.x, a.z, 2.2, 46, (a.hp ?? 100) / (a.maxHp || 100), '#6ec6ff');
-      R.text(`${cls.icon} Sv.${a.level} ${a.name}`, a.x, a.z, 2.48, { size: 11, color: '#cfeaff' });
+      R.text(`${cls.icon} ${TITLES[a.titleId] ? TITLES[a.titleId].name + " · " : ""}Sv.${a.level} ${a.name}`, a.x, a.z, 2.48, { size: 11, color: '#cfeaff' });
       if (a.bubble && a.bubble.until > this.time) {
         R.text(`«${a.bubble.text}»`, a.x, a.z, 2.9, { size: 12, color: '#fff6cc' });
       }

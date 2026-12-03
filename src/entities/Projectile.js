@@ -1,4 +1,5 @@
 // Mermiler: temel saldırılar, yetenekler, boss yaylımları.
+import { canFightInRift } from '../world/Rift.js';
 import { Combat } from '../systems/Combat.js';
 import { rgba } from '../core/math.js';
 
@@ -41,7 +42,7 @@ export class Projectile {
     if (game.level.blocked(this.x, this.z, 0.1)) return this.explode(game);
 
     for (const u of game.units) {
-      if (!u.alive || u.team === this.team || u.targetable === false || this.hit.has(u)) continue;
+      if (!u.alive || u.team === this.team || u.targetable === false || this.hit.has(u) || !canFightInRift(this.src,u)) continue;
       if (this.homing && this.homing !== u && this.homing.alive) continue;
       const rr = this.radius + u.radius;
       if ((u.x - this.x) ** 2 + (u.z - this.z) ** 2 <= rr * rr) {

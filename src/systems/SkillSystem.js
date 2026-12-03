@@ -123,8 +123,7 @@ const HANDLERS = {
 };
 
 export const SkillSystem = {
-  cast(game, caster, skillId, tx, tz) {
-    const s = effectiveSkill(caster.save, skillId);
+  cast(game, caster, skillId, tx, tz, s = effectiveSkill(caster.save, skillId)) {
     if (!s) return false;
     const h = HANDLERS[s.type];
     if (!h) { console.warn('Bilinmeyen yetenek tipi', s.type); return false; }

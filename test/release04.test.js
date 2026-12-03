@@ -146,3 +146,51 @@ test('HUD kişi tercihlerini doğrular, yüzde 75 ile başlar ve panelleri ayrı
   assert.equal(p.scale,110); assert.equal(p.panels.map,'closed'); assert.equal(p.panels.bar,'small');
   assert.equal(p.panels.chat,'open');assert.ok(p.hidden);
 });
+
+import { Combat } from '../src/systems/Combat.js';
+import { rollRift } from '../src/world/Rift.js';
+import { Level } from '../src/world/Level.js';
+import { updateLoadout } from '../src/systems/Adventure.js';
+test('unvanlar başarıya bağlıdır, parazit güç karşılığında can alır', () => {
+  const s = newSave('Gezgin');
+  assert.equal(updateLoadout(s,'title','pilgrim'),false);
+  s.bossClaims.push(5);
+  assert.ok(updateLoadout(s,'title','pilgrim'));
+  assert.equal(gearEffects(s).hp,.02);
+  s.pact='thorn';
+  assert.equal(gearEffects(s).atk,.09);
+  assert.ok(gearEffects(s).hp<0);
+  assert.deepEqual(migrateSave(s),s);
+});
+test('üçlü kombo açılış penceresini, mana maliyetini ve beklemeyi korur', () => {
+  const r=new BattleRoom('party:KOMBO:floor:5',5),s=newSave('Kombo');
+  s.skillLoadouts.novice={ Q:'silver_cross' };
+  r.join('a','x',s,()=>{});
+  const g=r.game,p=r.players.get('x').player;
+  assert.ok(p.tryCast(g,'Q',p.x,p.z-2));
+  const cooldown=p.cds.Q;
+  assert.equal(p.tryCast(g,'Q',p.x,p.z-2),undefined);
+  g.time=.35;assert.ok(p.tryCast(g,'Q',p.x,p.z-2));
+  assert.equal(p.combo.stage,2);
+  g.time=.75;assert.ok(p.tryCast(g,'Q',p.x,p.z-2));
+  assert.equal(p.cds.Q,cooldown);
+  assert.equal(p.combo,null);
+  assert.equal(p.mp,35);
+});
+test('yarık yalnız katılanları etkiler ve ana kat hedefine dahil olmaz', () => {
+  const r=new BattleRoom('party:YARIK:floor:8',8),g=r.game;
+  g.rift=rollRift(Level.forFloor(8,{headless:true}),8,()=>0);
+  assert.ok(g.rift);
+  r.join('a','x',newSave('A'),()=>{});r.join('b','y',newSave('B'),()=>{});
+  const a=r.players.get('x').player,b=r.players.get('y').player;
+  Object.assign(a,g.rift);
+  const count=g.remainingEnemies();
+  r.command('a',{action:'rift'});
+  const guard=g.units.find(u=>u.riftGuard);
+  assert.equal(count,g.remainingEnemies());
+  assert.equal(Combat.damage(g,b,guard,guard.maxHp*20),0);
+  assert.equal(Combat.damage(g,guard,b,20),0);
+  Combat.damage(g,a,guard,guard.maxHp*20);
+  assert.deepEqual(a.save.riftClaims,[8]);assert.deepEqual(b.save.riftClaims,[]);
+  assert.equal(a.save.gold,BALANCE.rift.gold);
+});

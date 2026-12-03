@@ -1,3 +1,4 @@
+import { PACTS, TITLES } from '../data/traditions.js';
 import { buyOffer, feedSpirit, offers, openBox, rerollMarket, selectSpirit, spiritPrice } from '../systems/Market.js';
 import { SPIRITS } from '../data/economy.js';
 import { STAT_LABELS, masteryThreshold } from '../systems/Mastery.js';
@@ -10,7 +11,7 @@ import {
   skillCost, skillLevelRequired, updateLoadout,
 } from '../systems/Adventure.js';
 
-const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık', market: 'Hafıza Marketi', boxes: 'Kutular', spirits: 'Spiritler' };
+const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık', market: 'Hafıza Marketi', boxes: 'Kutular', spirits: 'Spiritler', pact: 'Parazit' };
 const action = (text, cmd, value, disabled = false) =>
   `<button type="button" class="btn-gold" data-action="${cmd}" data-value="${value}" ${disabled ? 'disabled' : ''}>${text}</button>`;
 const block = (title, description, buttons = '') =>
@@ -55,13 +56,14 @@ export class AdventureModal {
       return;
     }
     if (g.net.battle) {
-      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph', 'selectSkill', 'mastery', 'masteryAuto'].includes(command)) {
+      if (['equip', 'salvage', 'lock', 'upgrade', 'glyph', 'selectSkill', 'mastery', 'masteryAuto', 'title'].includes(command)) {
         g.net.command('loadout', { operation: command, value });
       }
       return;
     }
     let changed = updateLoadout(s, command, value);
     if (g.mode === 'hub') {
+      if (command === 'pact' && Object.hasOwn(PACTS,value)) { s.pact = s.pact === value ? null : value; changed = true; }
       if (command === 'buyOffer') changed = buyOffer(s,Number(value));
       if (command === 'reroll') changed = rerollMarket(s);
       if (command === 'spiritFeed') changed = feedSpirit(s,value);
@@ -204,9 +206,17 @@ export class AdventureModal {
       }).join('');
   }
 
+  pact(s) {
+    return Object.entries(PACTS).map(([id,p]) => block(p.name,
+      `Kazanç: +%${BALANCE.pactGain*100} ${p.benefit}. Bedel: azami can −%${BALANCE.pactHealth*100}. Aynı anda tek sözleşme taşınır. Çıkarma ücretsizdir.`,
+      action(s.pact === id ? 'Sözleşmeyi çıkar' : 'Bedeli kabul et', 'pact',id,this.game.mode !== 'hub'))).join('');
+  }
+
   mastery(s) {
-    if (s.level < 99) return '<p>99. seviyede deneyim kazanarak can, mana, saldırı veya savunmaya kalıcı puan verebilirsin.</p>';
-    return block(`Ustalık · ${s.mastery.points} puan`, `Sonraki puan: ${s.xp} / ${masteryThreshold(s.mastery)} DP. Otomatik dağıtım en az puan verdiğin niteliği seçer.`,
+    const titles = Object.entries(TITLES).map(([id,t]) => block(t.name, `${t.note} · +%2 ${STAT_LABELS[t.stat].toLowerCase()}`,
+      action(s.title === id ? 'Unvanı çıkar' : 'Unvanı tak','title',id,!t.earned(s)))).join('');
+    if (s.level < 99) return titles + '<p>99. seviyede deneyim kazanarak can, mana, saldırı veya savunmaya kalıcı puan verebilirsin.</p>';
+    return titles + block(`Ustalık · ${s.mastery.points} puan`, `Sonraki puan: ${s.xp} / ${masteryThreshold(s.mastery)} DP. Otomatik dağıtım en az puan verdiğin niteliği seçer.`,
       action(s.mastery.auto ? 'Otomatik dağıtımı kapat' : 'Otomatik dağıtımı aç', 'masteryAuto', '')) +
       Object.entries(STAT_LABELS).map(([key,name]) => block(name, `${s.mastery.stats[key]} puan · Puan başına +${BALANCE.statStep[key]} temel ${name.toLowerCase()}`,
         action('+1 puan ver', 'mastery', key, !s.mastery.points))).join('');

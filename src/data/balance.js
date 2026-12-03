@@ -1,5 +1,8 @@
 // Tek oyunculu ve ortak savaş aynı denge değerlerini kullanır.
 export const BALANCE = {
+  titleBonus: .02, pactGain: .09, pactHealth: .12,
+  combo: { earliest: .27, latest: .95, mana: .32, damage: [.34,.50] },
+  rift: { start: 7, chance: .17, radius: 6, hp: 1.55, atk: 1.18, gold: 28, essence: 5 },
   market: { size: 4, reroll: 45, gold: [35,80,165,360,1050], essence: [2,5,10,22,65],
     unlocks: [1,5,10,20,40], cumulative: [.36,.69,.91,.98,1] },
   boxPity: 30, essenceValue: 4,

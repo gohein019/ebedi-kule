@@ -40,8 +40,8 @@ export function encounterPlan(level, floor, seed = Math.floor(Math.random() * 2 
 
 export function goalRemaining(game) {
   if (game.floorGoal === 'bounty') return game.units.filter(u => u.alive && u.mark).length;
-  if (game.floorGoal === 'escort') return game.units.filter(u => u.alive && (u.mark || u.team === 'enemy' && u.aggro)).length;
-  return game.units.filter(u => u.alive && u.team === 'enemy').length;
+  if (game.floorGoal === 'escort') return game.units.filter(u => u.alive && !u.riftGuard && (u.mark || u.team === 'enemy' && u.aggro)).length;
+  return game.units.filter(u => u.alive && !u.riftGuard && u.team === 'enemy').length;
 }
 
 export function makeEvent(level, type) {

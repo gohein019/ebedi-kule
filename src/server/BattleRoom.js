@@ -1,3 +1,4 @@
+import { awardRift, canFightInRift, enterRift } from '../world/Rift.js';
 import { BALANCE } from '../data/balance.js';
 import { chestSpot, deathBurst, openChest, scaleEnemy, visitChest } from '../world/FloorRules.js';
 import { Game } from '../Game.js';
@@ -20,7 +21,7 @@ const unitView = (u) => ({
   id: u.id, x: u.x, z: u.z, hp: u.hp, maxHp: u.maxHp, alive: u.alive,
   team: u.team, name: u.name, shape: u.shape, color: u.color, look: u.look,
   radius: u.radius, scale: u.scale, facing: u.facing, moving: u.moving, walkPhase: u.walkPhase,
-  attackAnim: u.attackAnim, flash: u.flash, rank: u.rank, mark: u.mark, isBoss: u.isBoss, bossTier: u.bossTier,
+  attackAnim: u.attackAnim, flash: u.flash, rank: u.rank, mark: u.mark, isBoss: u.isBoss, riftGuard: u.riftGuard, bossTier: u.bossTier,
   isCompanion: !!u.isCompanion, profile: u.isCompanion ? u.profile : undefined,
   owner: u.owner?.id, title: u.title, aggro: u.aggro, stunned: u.stunned(u._worldTime),
   buffs: u.buffs?.map(({ color }) => ({ color })),
@@ -29,7 +30,8 @@ const projectileView = p => ({
   id: p.id, vx: p.vx, vz: p.vz, x: p.x, z: p.z, y: p.y, color: p.color, size: p.size, trail: p.trail,
 });
 const actorView = (p) => ({
-  ...unitView(p), spirit: p.save.activeSpirit || undefined, name: p.save.name, level: p.save.level, classId: p.save.classId,
+  ...unitView(p), ...(p.inRift && { inRift:true }), ...(p.combo && { comboStage: p.combo.stage+1, comboSlot:p.combo.slot }),
+  titleId:p.save.title || undefined, spirit: p.save.activeSpirit || undefined, name: p.save.name, level: p.save.level, classId: p.save.classId,
   mp: p.mp, maxMp: p.maxMp, cds: p.cds, casting: p.casting,
   moveSpeed: p.speed(p._worldTime), attackReach: p.attackRange(), rooted: p.rooted(p._worldTime),
   dashActive: !!p.dash, shield: p.shield,
@@ -175,6 +177,10 @@ export class BattleRoom {
       record.deadUntil = game.time + 2;
       return;
     }
+    if (victim.riftGuard) {
+      for (const r of this.players.values()) if (r.send && awardRift(this.playerGame(r))) r.dirty = true;
+      return;
+    }
     if (victim.team !== 'enemy') return;
     deathBurst(game, victim);
     if (victim.isBoss) for (const unit of game.units) if (unit.encounterAdd) unit.alive = false;
@@ -219,6 +225,7 @@ export class BattleRoom {
       if (portal.active && dist(p.x, p.z, portal.x, portal.z) < 3.0) this.transfer(record, false);
       return;
     }
+    if (message.action === 'rift') { enterRift(game,p); return; }
     if (message.action === 'chest') {
       if (openChest(this.playerGame(record))) record.dirty = true;
       return;
@@ -232,7 +239,7 @@ export class BattleRoom {
     const z = Math.min(game.level.H - .5, Math.max(.5, message.z));
     if (message.action === 'move') {
       record.ack = message.serial;
-      const target = game.units.find(u => u.id === message.target && u.alive && u.team === 'enemy');
+      const target = game.units.find(u => u.id === message.target && u.alive && u.team === 'enemy' && canFightInRift(p,u));
       if (target) { p.attackTarget = target; p.moveTarget = null; }
       else { p.moveTarget = { x, z }; p.attackTarget = null; }
     }
@@ -284,7 +291,7 @@ export class BattleRoom {
       projectiles: g.projectiles.slice(0, 80).map(projectileView),
       zones: g.fx.zones.slice(0, 42).map(({ x, z, r, color, age, delay, duration }) => ({ x, z, r, color, age, delay, duration })),
       lines: g.fx.lines.slice(0, 24), rings: g.fx.rings.slice(0, 40), slashes: g.fx.slashes.slice(0, 30),
-      portal: g.level.portal.active, goal: g.floorGoal, event: g.floorEvent,
+      rift: g.rift || undefined, portal: g.level.portal.active, goal: g.floorGoal, event: g.floorEvent,
     };
   }
 

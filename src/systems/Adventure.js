@@ -1,3 +1,4 @@
+import { PACTS, TITLES } from '../data/traditions.js';
 import { SPIRITS } from '../data/economy.js';
 import { BALANCE } from '../data/balance.js';
 import { settleMastery, spendMastery } from './Mastery.js';
@@ -66,6 +67,9 @@ export const attributeMastery = (save, item) => item.tier >= 2 && save.lastHub >
 
 export function gearEffects(save) {
   const bonus = { hp: 0, mp: 0, atk: 0, def: 0, reflect: save.classId === 'bulwark' ? BALANCE.bulwarkReflect : 0, drop: 0, haste: 0 };
+  const title = TITLES[save.title], pact = PACTS[save.pact];
+  if (title && title.earned(save)) bonus[title.stat] += BALANCE.titleBonus;
+  if (pact) { bonus[pact.stat] += BALANCE.pactGain; bonus.hp -= BALANCE.pactHealth; }
   const spirit = SPIRITS[save.activeSpirit];
   if (spirit) bonus[spirit.stat] += (save.spirits?.[save.activeSpirit] || 0) * BALANCE.spirits.step;
   const stats = { armor: { ember: 'reflect', frost: 'def', storm: 'def', leech: 'hp', fracture: 'reflect' },
@@ -185,6 +189,10 @@ export function upgradeSkill(save, id) {
 export const glyphAvailable = (save, glyph) => !GLYPHS[glyph]?.floor || save.bossClaims.includes(GLYPHS[glyph].floor);
 
 export function updateLoadout(save, command, value) {
+  if (command === 'title' && Object.hasOwn(TITLES,value) && TITLES[value].earned(save)) {
+    save.title = save.title === value ? null : value;
+    return true;
+  }
   if (command === 'mastery') return spendMastery(save, value);
   if (command === 'masteryAuto' && save.level === 99) {
     save.mastery.auto = !save.mastery.auto;
@@ -222,6 +230,7 @@ export function effectiveSkill(save, id) {
   const rank = skillRank(save, id);
   const glyph = save.skillGlyphs?.[id];
   const s = { ...base, rank, glyph, effects: { ...base.effects } };
+  if (s.combo) s.desc += ' İlk vuruştan sonra tuşa 0,27–0,95 sn içinde yeniden basarak ikinci ve üçüncü kesiği yap.';
   if (s.dmg) s.dmg *= 1 + Math.min(2, rank - 1) * .10 + Math.max(0, rank - 3) * .045;
   if (s.heal) s.heal = Math.min(1, s.heal * (1 + (rank - 1) * .045));
   s.cd *= 1 - (rank - 1) * .026;

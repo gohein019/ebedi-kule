@@ -1,3 +1,4 @@
+import { PACTS, TITLES } from '../data/traditions.js';
 import { SPIRITS } from '../data/economy.js';
 import { BALANCE } from '../data/balance.js';
 import { settleMastery, STAT_LABELS } from '../systems/Mastery.js';
@@ -46,6 +47,8 @@ export function migrateSave(raw) {
   const starterClaimed = legacy || !!s.starterClaimed || memories.some(item => item.source === 'İlk kat');
   const recruits = Array.isArray(s.recruits) ? [...new Set(s.recruits.filter(id => Object.hasOwn(COMPANIONS, id)))] : [];
   const save = {
+    title: Object.hasOwn(TITLES,s.title) ? s.title : null, pact: Object.hasOwn(PACTS,s.pact) ? s.pact : null,
+    riftClaims: [...new Set((Array.isArray(s.riftClaims) ? s.riftClaims : []).filter(n => Number.isSafeInteger(n) && n > 0))],
     market: { floor: integer(s.market?.floor), revision: integer(s.market?.revision),
       sold: [...new Set((Array.isArray(s.market?.sold) ? s.market.sold : []).filter(n => Number.isInteger(n) && n >= 0 && n < BALANCE.market.size))] },
     boxPity: Object.fromEntries(Object.keys(BALANCE.boxes).map(id => [id,Math.min(BALANCE.boxPity-1, integer(s.boxPity?.[id]))])),
@@ -54,7 +57,7 @@ export function migrateSave(raw) {
     chest: { floor: integer(s.chest?.floor), misses: Math.min(5, integer(s.chest?.misses)), opened: !!s.chest?.opened,
       found: !!s.chest?.found, claims: [...new Set((Array.isArray(s.chest?.claims) ? s.chest.claims : []).filter(n => Number.isSafeInteger(n) && n > 0))] },
     mastery: { stats: Object.fromEntries(Object.keys(STAT_LABELS).map(k => [k, integer(s.mastery?.stats?.[k])])),
-      points: integer(s.mastery?.points), auto: s.mastery?.auto === true },
+      points: Math.min(4096, integer(s.mastery?.points)), auto: s.mastery?.auto === true },
     version: 4, characterId, name: typeof s.name === 'string' ? s.name.slice(0, 18) || 'Maceracı' : 'Maceracı',
     level: Math.min(99, Math.max(1, integer(s.level, 1))), xp: integer(s.xp),
     classId: CLASSES[s.classId]?.id || 'novice', floor, maxFloor: Math.max(floor, integer(s.maxFloor, 1)), lastHub,
@@ -75,6 +78,7 @@ export function migrateSave(raw) {
     starterClaimed, nerisGift: !!s.nerisGift,
     recruits, companions: [...new Set((Array.isArray(s.companions) ? s.companions : [s.companion]).filter(id => recruits.includes(id)))].slice(0, 2),
   };
+  if (save.title && !TITLES[save.title].earned(save)) save.title = null;
   settleMastery(save);
   return save;
 }

@@ -1,4 +1,5 @@
 // Yapay zekâ kontrollü birimler: düşmanlar, çağrılan müttefikler ve bosslar.
+import { canFightInRift } from '../world/Rift.js';
 import { Entity } from './Entity.js';
 import { Projectile } from './Projectile.js';
 import { Combat } from '../systems/Combat.js';
@@ -49,6 +50,7 @@ export class Unit extends Entity {
     let best = null, bd = Infinity;
     for (const u of game.units) {
       if (!u.alive || u.team === this.team || u.targetable === false) continue;
+      if (!canFightInRift(this,u)) continue;
       if (this.isBoss && !u.save) continue;
       if (this.owner && dist(this.owner.x, this.owner.z, u.x, u.z) > 13) continue;
       const d = (u.x - this.x) ** 2 + (u.z - this.z) ** 2;
