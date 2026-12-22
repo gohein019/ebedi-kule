@@ -1,3 +1,4 @@
+import { nextService, openServices } from '../data/hub.js';
 import { PACTS, TITLES } from '../data/traditions.js';
 import { buyOffer, feedSpirit, offers, openBox, rerollMarket, selectSpirit, spiritPrice } from '../systems/Market.js';
 import { SPIRITS } from '../data/economy.js';
@@ -11,7 +12,8 @@ import {
   skillCost, skillLevelRequired, updateLoadout,
 } from '../systems/Adventure.js';
 
-const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Parti', mastery: 'Ustalık', market: 'Hafıza Marketi', boxes: 'Kutular', spirits: 'Spiritler', pact: 'Parazit' };
+const TABS = { inventory: 'Hafızalar', skills: 'Yetenekler', forge: 'Nitelik İşleme', fusion: 'Hafıza Ocağı', party: 'Yoldaşlar', mastery: 'Unvan ve Ustalık', market: 'Hafıza Vitrini', boxes: 'Kutular', spirits: 'Ruhlar', pact: 'Sözleşmeler' };
+const BAG = ['inventory', 'skills', 'mastery'];
 const action = (text, cmd, value, disabled = false) =>
   `<button type="button" class="btn-gold" data-action="${cmd}" data-value="${value}" ${disabled ? 'disabled' : ''}>${text}</button>`;
 const block = (title, description, buttons = '') =>
@@ -23,6 +25,7 @@ export class AdventureModal {
     this.game = game;
     this.el = document.getElementById('modal-adventure');
     this.tab = 'inventory';
+    this.npc = null; // konuşulan kişi; çanta açıkken boş
     this.fusionTier = 0;
     this.selected = new Set();
     this.el.onclick = (event) => {
@@ -34,8 +37,21 @@ export class AdventureModal {
 
   get isOpen() { return !this.el.classList.contains('hidden'); }
   close() { this.el.classList.add('hidden'); }
-  open(tab = 'inventory') {
+  /** Çanta: Hafızalar, yetenekler, unvanlar. */
+  open() { this.show('inventory', null); }
+  /** Sığınaktaki bir kişinin açık işleri. */
+  talk(npc, service) { this.show(service || openServices(npc, this.game.save)[0], npc); }
+
+  /** Unvan sekmesi ilk unvan kazanılana ya da ustalık açılana kadar görünmez. */
+  tabs() {
+    const s = this.game.save;
+    if (this.npc) return openServices(this.npc, s);
+    return BAG.filter(id => id !== 'mastery' || s.level >= 99 || Object.values(TITLES).some(t => t.earned(s)));
+  }
+
+  show(tab, npc) {
     this.tab = tab;
+    this.npc = npc;
     this.selected.clear();
     this.game.shopModal.close();
     this.game.treeModal.close();
@@ -46,7 +62,7 @@ export class AdventureModal {
   handle(command, value) {
     const g = this.game, s = g.save;
     if (command === 'close') { this.close(); return; }
-    if (command === 'tab' && Object.hasOwn(TABS, value)) { this.tab = value; this.selected.clear(); this.render(); return; }
+    if (command === 'tab' && this.tabs().includes(value)) { this.tab = value; this.selected.clear(); this.render(); return; }
     if (command === 'fusionTier') { this.fusionTier = Number(value); this.selected.clear(); this.render(); return; }
     if (command === 'fusionSelect') {
       const id = Number(value);
@@ -166,15 +182,13 @@ export class AdventureModal {
     }).join('');
     return `<div class="adventure-buttons">${tabs}</div>
       <p>Beş aynı kademeyi seç. Ocak, rastgele bir ${TIERS[this.fusionTier + 1]} Hafıza verir. Takılı ve kilitli Hafızalar korunur. Seçilen Hafızaların nitelikleri de harcanır.</p>
-      ${hub ? '' : '<p>İşlem için sığınaktaki Hafıza Ocağına dön.</p>'}
       ${action(`Birleştir · ${selected.length}/5`, 'fuse', '', !hub || selected.length !== 5)}
       ${entries || '<p>Bu kademede birleştirilebilecek Hafıza yok.</p>'}`;
   }
 
   market(s) {
     const hub = this.game.mode === 'hub';
-    if (!s.market.floor) return '<p>Hafızaları satın almak için sığınakta Arşivci Lâl ile konuş.</p>';
-    return block(`Arşivci Lâl · ${s.market.floor}. kat vitrini`, 'Ulaştığın en yüksek kat değişince vitrinin yenilenir. Fazla Hafızalarını çantandan ayrıştırabilirsin.',
+    return block(`${s.market.floor}. kat vitrini`, 'Ulaştığın en yüksek kat değişince vitrinin yenilenir. Fazla Hafızalarını çantandan ayrıştırabilirsin.',
       action(`Vitrini yenile · ${BALANCE.market.reroll} altın`, 'reroll','',!hub || s.gold < BALANCE.market.reroll)) +
       offers(s).map(o => block(MEMORIES[o.template].name, `${TIERS[o.tier]} · ${GEAR_SLOTS[MEMORIES[o.template].slot]}`,
         action(s.market.sold.includes(o.index) ? 'Satıldı' : `${o.gold} altın + ${o.essence} öz`, 'buyOffer',o.index,
@@ -194,7 +208,7 @@ export class AdventureModal {
 
   spirits(s) {
     const hub = this.game.mode === 'hub';
-    return '<p>Bir spirit sana eşlik eder. Besleyerek güçlendirirsin. Dinlenirken seviyesini korur.</p>' +
+    return '<p>Bir ruh sana eşlik eder. Besleyerek güçlendirirsin. Dinlenirken seviyesini korur.</p>' +
       Object.entries(SPIRITS).map(([id,v]) => {
         const level=s.spirits[id] || 0, price=spiritPrice(level), full=level >= BALANCE.spirits.cap;
         return block(`${v.name} · ${level}/${BALANCE.spirits.cap}`,
@@ -246,7 +260,7 @@ export class AdventureModal {
         available.filter(([id]) => !item.attributes.includes(id)).map(([id, a]) =>
           action(`${a.name} işle · ${SLOT_EFFECTS[slot]?.[id] || (id === "haste" ? "bekleme" : "vuruş")}`, 'etch', `${item.id}:${id}`, !hub || !s.stones[id] || item.attributes.length >= slots)).join(''))}${loaded}</section>`;
     }).join('');
-    return (hub ? '' : '<p>İşlem için sığınağa dön. İlk tezgâh 5. katın ardından açılır.</p>') + '<p>Kademe II nitelikler için İşlenmiş Hafıza ve 5. kat sığınağı, Kademe III için Yadigâr Hafıza ve 15. kat sığınağı gerekir. Söktüğün nitelikten bir taş geri alırsın.</p>' + gift + gear + market;
+    return '<p>Kademe II nitelikler için İşlenmiş Hafıza, Kademe III için Yadigâr Hafıza ve 15. kat sığınağı gerekir. Söktüğün nitelikten bir taş geri alırsın.</p>' + gift + gear + market;
   }
 
   party(s) {
@@ -266,13 +280,15 @@ export class AdventureModal {
     const scroll = previous?.dataset.tab === this.tab ? previous.scrollTop : 0;
     const openGlyphs = new Set([...this.el.querySelectorAll('details[open]')].map(details => details.dataset.glyph));
     const body = this[this.tab](s);
-    const tabs = Object.entries(TABS).map(([id, name]) =>
-      `<button role="tab" aria-selected="${this.tab === id}" data-action="tab" data-value="${id}">${name}</button>`).join('');
-    this.el.innerHTML = `<div class="modal-card shop-card adventure-card" role="dialog" aria-label="${TABS[this.tab]}">
-      <div class="modal-head"><div><h2>${TABS[this.tab]}</h2><p>${s.gold} altın · ${s.essence} Hatıra Özü</p></div>
+    const visible = this.tabs(), next = this.npc && nextService(this.npc, s);
+    const tabs = visible.map(id =>
+      `<button role="tab" aria-selected="${this.tab === id}" data-action="tab" data-value="${id}">${TABS[id]}</button>`).join('');
+    const title = this.npc ? this.npc.name : TABS[this.tab];
+    this.el.innerHTML = `<div class="modal-card shop-card adventure-card" role="dialog" aria-label="${title}">
+      <div class="modal-head"><div><h2>${title}</h2>${this.npc ? `<p class="npc-quote">${this.npc.quote}</p>` : ''}<p>${s.gold} altın · ${s.essence} Hatıra Özü</p></div>
       <button type="button" class="btn-close" aria-label="Kapat" data-action="close">✕</button></div>
-      <div class="adventure-tabs" role="tablist">${tabs}</div>
-      <div class="shop-body adventure-body" data-tab="${this.tab}">${body}</div></div>`;
+      ${visible.length > 1 ? `<div class="adventure-tabs" role="tablist">${tabs}</div>` : ''}
+      <div class="shop-body adventure-body" data-tab="${this.tab}">${body}${next ? `<p class="next-service">${next[1]}. kat sığınağında açılacak: ${TABS[next[0]]}</p>` : ''}</div></div>`;
     this.el.querySelector('.shop-body').scrollTop = scroll;
     for (const details of this.el.querySelectorAll('details[data-glyph]')) details.open = openGlyphs.has(details.dataset.glyph);
   }

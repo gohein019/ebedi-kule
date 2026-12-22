@@ -578,3 +578,5 @@ body { font-size: 18px; }
 @keyframes slotPop { 50% { transform: translateY(3px); border-color: #fff; } }
 @keyframes glowGold { from { background-color: var(--paper); } to { background-color: #ffd05e; } }
 @media (max-width: 900px) { .hud { --hud-scale: .72; } }
+
+.next-service { margin: 14px 0 4px; text-align: center; color: var(--ink-soft); }

@@ -46,8 +46,7 @@ export class ShopModal {
             <p>Azami can ve savunmayı kalıcı olarak +%8 artırır.</p>
           </div>
           <button class="btn-gold" id="buy-arm" ${disabled(s.armorLv, ac) ? 'disabled' : ''}>${label(s.armorLv, ac)}</button>
-        </div>
-        <div class="shop-item"><div><b>Silaha nitelik işle</b><p>Neris’ten aldığın taşı bir silah Hafızasına bağla.</p></div><button class="btn-gold" id="open-etch">Nitelikler</button></div>`;
+        </div>`;
     } else if (this.kind === 'alchemist') {
       title = 'Simyacı Miriel';
       sub = '«Kaynamış ejder kökü mü, yoksa mavi yıldız özü mü?»';
@@ -67,13 +66,7 @@ export class ShopModal {
           </div>
           <button class="btn-gold" id="buy-mp" ${s.gold < POTION_PRICES.mp ? 'disabled' : ''}>🪙 ${POTION_PRICES.mp}</button>
         </div>
-        <div class="shop-item">
-          <div>
-            <b>✨ Çeşme Kutsaması</b>
-            <p>Sığınakta dinlenerek can ve mananı tamamen yenile.</p>
-          </div>
-          <button class="btn-gold" id="buy-rest">Ücretsiz</button>
-        </div>`;
+`;
     } else if (this.kind === 'herald') {
       title = 'Geçit Muhafızı';
       const pub = s.maxFloor > SINGLEPLAYER_CAP || this.game.hubFloor >= SINGLEPLAYER_CAP;
@@ -121,7 +114,6 @@ export class ShopModal {
 
     this.el.querySelector('#shop-close').onclick = () => this.close();
     const bind = (id, fn) => { const b = this.el.querySelector(id); if (b) b.onclick = fn; };
-    bind('#open-etch', () => this.game.adventureModal.open('forge'));
     for (const [id, key] of [['#buy-wpn', 'weaponLv'], ['#buy-arm', 'armorLv']]) {
       bind(id, () => {
         if (!buyUpgrade(s, key)) return;
@@ -135,12 +127,6 @@ export class ShopModal {
     });
     bind('#buy-mp', () => {
       if (s.gold >= POTION_PRICES.mp) { s.gold -= POTION_PRICES.mp; s.potions.mp++; this.game.persist(); this.render(); }
-    });
-    bind('#buy-rest', () => {
-      this.game.player.hp = this.game.player.maxHp;
-      this.game.player.mp = this.game.player.maxMp;
-      this.game.hud.toast('Can ve manan tamamen yenilendi!');
-      this.close();
     });
     this.el.querySelectorAll('[data-floor]').forEach((b) => {
       b.onclick = () => { this.close(); this.game.enterFloor(parseInt(b.dataset.floor, 10)); };

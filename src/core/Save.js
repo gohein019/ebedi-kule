@@ -1,3 +1,4 @@
+import { hubCast, openServices, SERVICE_IDS } from '../data/hub.js';
 import { PACTS, TITLES } from '../data/traditions.js';
 import { SPIRITS } from '../data/economy.js';
 import { BALANCE } from '../data/balance.js';
@@ -79,6 +80,9 @@ export function migrateSave(raw) {
     recruits, companions: [...new Set((Array.isArray(s.companions) ? s.companions : [s.companion]).filter(id => recruits.includes(id)))].slice(0, 2),
   };
   if (save.title && !TITLES[save.title].earned(save)) save.title = null;
+  // Eski kayıtlar açık olan işleri zaten tanır, hepsinde yenilik işareti çıkmasın.
+  save.met = Array.isArray(s.met) ? [...new Set(s.met.filter(id => SERVICE_IDS.includes(id)))]
+    : lastHub ? hubCast(save).flatMap(npc => openServices(npc, save)) : [];
   settleMastery(save);
   return save;
 }

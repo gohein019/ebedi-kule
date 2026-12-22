@@ -80,26 +80,33 @@ export class Level {
     return L;
   }
 
-  static forHub(hubFloor, isPublic) {
-    const L = new Level({ type: 'hub', width: 32, height: 26, palette: HUB_PALETTE, seed: hubFloor * 31 + 7 });
+  /** cast: sığınakta bulunan kişiler (data/hub.js); tezgâhlar onlarla birlikte gelir. */
+  static forHub(hubFloor, isPublic, cast) {
+    const L = new Level({ type: 'hub', width: 28, height: 21, palette: HUB_PALETTE, seed: hubFloor * 31 + 7 });
     L.portal.active = true;
     L.portal.label = `${hubFloor + 1}. Kata Çık`;
     const cx = L.W / 2, cz = L.H / 2 + 1;
+    L.spawn.z = cz + 3.2; // girişte herkes görüş alanında kalsın
     L.obstacles.push({ kind: 'fountain', x: cx, z: cz, r: 2.1, h: 1 });
-    for (const [x, z] of [[cx - 5, cz - 4], [cx + 5, cz - 4], [cx - 5, cz + 4], [cx + 5, cz + 4]]) {
+    for (const [x, z] of [[cx - 6.6, cz - 3.6], [cx + 6.6, cz - 3.6], [cx - 6.6, cz + 4.2], [cx + 6.6, cz + 4.2]]) {
       L.obstacles.push({ kind: 'lamp', x, z, r: 0.2, h: 3 });
     }
     for (const [x, z] of [[2.5, 3], [L.W - 2.5, 3], [2.2, L.H - 3], [L.W - 2.2, L.H - 3], [2, L.H / 2], [L.W - 2, L.H / 2]]) {
       L.obstacles.push({ kind: 'tree', x, z, r: 0.8, h: 3 });
     }
     // tezgâhlar
-    L.obstacles.push({ kind: 'stall', x: 3.5, z: 5.5, w: 3.4, d: 1.4, h: 1.2, color: '#a93226' });
-    L.obstacles.push({ kind: 'stall', x: L.W - 6.9, z: 5.5, w: 3.4, d: 1.4, h: 1.2, color: '#1f618d' });
-    L.obstacles.push({ kind: 'stall', x: cx - 5.5, z: 4, w: 2.8, d: 1.2, h: 1.15, color: '#734765' });
-    L.obstacles.push({ kind: 'stall', x: cx + 2.7, z: 4, w: 2.8, d: 1.2, h: 1.15, color: '#416657' });
+    const stalls = { red: [3.5, 5.5, 3.4, '#a93226'], blue: [L.W - 6.9, 5.5, 3.4, '#1f618d'],
+      purple: [cx - 5.5, 4, 2.8, '#734765'], green: [L.W - 6.6, L.H - 8.4, 2.8, '#416657'] };
+    for (const npc of cast) {
+      if (npc.stall) {
+        const [x, z, w, color] = stalls[npc.stall];
+        L.obstacles.push({ kind: 'stall', x, z, w, d: w > 3 ? 1.4 : 1.2, h: 1.2, color });
+      }
+      if (npc.fire) L.obstacles.push({ kind: 'brazier', x: L.W + npc.x - 1.5, z: L.H + npc.z - .1, r: .45, h: 1 });
+    }
     L.obstacles.push({ kind: 'banner', x: cx - 3.2, z: 1.2, r: 0.2, h: 3.4, color: '#922b21' });
     L.obstacles.push({ kind: 'banner', x: cx + 3.2, z: 1.2, r: 0.2, h: 3.4, color: '#922b21' });
-    if (isPublic) L.obstacles.push({ kind: 'board', x: L.W - 6, z: L.H - 9.5, w: 2.4, d: 0.4, h: 2.2 });
+    if (isPublic) L.obstacles.push({ kind: 'board', x: 4, z: L.H - 9.5, w: 2.4, d: 0.4, h: 2.2 });
     for (let x = 4; x < L.W - 2; x += 6) L.torches.push({ x, z: 0.05 });
     L.finishArt();
     return L;

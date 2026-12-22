@@ -54,9 +54,7 @@ export const BOSS_LOOKS = {
 };
 
 export const NPC_LOOKS = {
-  market: { body: 0x765488, cape: 0x51466f, hat: 'band', trim: 0xf1bd71 },
-  boxes: { body: 0xa76a42, cape: 0x4e505d, hat: 'hood', weapon: 'hammer', trim: 0xf3c66f },
-  spirits: { body: 0x65856f, cape: 0x4d4863, hat: 'wizard', weapon: 'staff', orb: 0xa7e4d4 },
+  oru: { body: 0xa76a42, cape: 0x4e505d, hat: 'hood', weapon: 'hammer', trim: 0xf3c66f },
   blacksmith: { skin: 0xe0ac69, body: 0x5d4037, hat: 'band', weapon: 'hammer', beard: 0x3e2723, apron: true },
   alchemist:  { skin: 0xf1c27d, body: 0x1a5276, hat: 'wizard', weapon: 'staff', orb: 0x58d68d, robe: true },
   master:     { skin: 0xf1c27d, body: 0x7e5109, hat: 'none', weapon: 'staff', orb: 0xfff3a0, robe: true, beard: 0xecf0f1 },

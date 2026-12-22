@@ -28,6 +28,7 @@ import { drawEntity, NPC_LOOKS } from './entities/Models.js';
 import { drawChest, drawEvent, drawGate } from './art/props.js';
 import { TitleScene } from './art/title.js';
 import { Level } from './world/Level.js';
+import { hubCast, meet, newServices } from './data/hub.js';
 import { NetClient } from './net/NetClient.js';
 import { HUD } from './ui/HUD.js';
 import { ClassTreeModal } from './ui/ClassTreeModal.js';
@@ -337,8 +338,8 @@ export class Game {
     this.save.floor = hubFloor + 1;
     this.persist();
 
-    const pub = hubIsPublic(hubFloor);
-    this.level = Level.forHub(hubFloor, pub);
+    const pub = hubIsPublic(hubFloor), cast = hubCast(this.save);
+    this.level = Level.forHub(hubFloor, pub, cast);
     const p = this.player;
     p.x = this.level.spawn.x; p.z = this.level.spawn.z;
     p.halt(); p.attackTarget = null; p.dash = null;
@@ -347,25 +348,15 @@ export class Game {
     this.units.push(p);
     this.camera.snap(p, this.level);
 
-    // Sığınak NPC'leri
-    const W = this.level.W, H = this.level.H;
-    this.npcs = [
-      { id: 'blacksmith', name: 'Demirci Borin', role: 'Silah & Zırh', x: 5.2, z: 8.2, facing: 0.6, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.blacksmith },
-      { id: 'alchemist', name: 'Simyacı Miriel', role: 'İksir & Şifa', x: W - 5.2, z: 8.2, facing: 2.5, shape: 'humanoid', scale: 1.0, look: NPC_LOOKS.alchemist },
-      { id: 'master', name: 'Usta Valen', role: 'Meslek Ağacı [C]', x: W / 2 - 5.2, z: H - 6.5, facing: 0.2, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.master },
-      { id: 'neris', name: 'Neris', role: 'Hafıza Simsarı', x: W / 2 - 4.1, z: 6.4, facing: 0.4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.neris },
-      { id: 'company', name: 'Yolcuların Ocağı', role: 'Yoldaş Kadrosu', x: W / 2 + 4.1, z: 6.4, facing: 2.7, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.company },
-      { id: 'fusion', name: 'Hafıza Ocağı', role: '5 Hafızayı Birleştir', x: 5.5, z: H - 7.3, facing: .6, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.neris },
-      { id: 'pact', name: 'Nakışçı Vey', role: 'Parazit Sözleşmeleri', x: W/2, z: H-5.8, facing: 1.4, shape: 'humanoid', scale: 1.05, look: { ...NPC_LOOKS.market, body: 0x66404f, trim: 0xe87f91 } },
-      { id: 'market', name: 'Arşivci Lâl', role: 'Hafıza Marketi', x: 5.2, z: 13.3, facing: .4, shape: 'humanoid', scale: 1.05, look: NPC_LOOKS.market },
-      { id: 'boxes', name: 'Anahtarcı Oru', role: 'Mühürlü Kutular', x: W-5.2, z: 13.1, facing: 2.7, shape: 'humanoid', scale: 1.02, look: NPC_LOOKS.boxes },
-      { id: 'spirits', name: 'İzi', role: 'Spirit Bahçesi', x: W-5.2, z: H-5.7, facing: 2.8, shape: 'humanoid', scale: .95, look: NPC_LOOKS.spirits },
-      { id: 'herald', name: 'Geçit Muhafızı', role: 'Kat Geçitleri', x: W / 2 + 5.2, z: H - 6.5, facing: 2.9, shape: 'humanoid', scale: 1.08, look: NPC_LOOKS.herald },
-    ];
+    const { W, H } = this.level;
+    this.npcs = cast.map(({ x, z, ...npc }) => ({ ...npc, x: x < 0 ? W + x : x, z: z < 0 ? H + z : z,
+      shape: 'humanoid', scale: npc.scale || 1, look: NPC_LOOKS[npc.id] }));
+    const arrivals = cast.filter(npc => newServices(npc, this.save).length).map(npc => npc.name);
+    const news = arrivals.length ? `Yeni: ${arrivals.join(', ')}` : '';
 
     if (this.net.party) {
       this.net.join(`party:${this.net.party}:hub:${hubFloor}`);
-      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'mp', 'Özel parti sığınağı');
+      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'mp', news || 'Özel parti sığınağı');
     } else if (pub) {
       this.net.join(`hub:${hubFloor}`);
       this.hud.banner(`GÖK MEYDANI — HERKESE AÇIK LOBİ`, 'mp',
@@ -373,7 +364,7 @@ export class Game {
       this.hud.addChat('Sistem', `Gök Meydanı açık lobisine hoş geldin! Aynı sunucudaki diğer oyuncular burada görünür.`, 'sys');
     } else {
       this.net.leave();
-      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'hub', 'Nefeslen, ekipmanını güçlendir ve bir sonraki beşliğe hazırlan.');
+      this.hud.banner(`${hubFloor}. Kat Sığınağı`, 'hub', news || 'Nefeslen, hazırlan ve kuzeydeki geçitten çık.');
     }
   }
 
@@ -527,11 +518,10 @@ export class Game {
   }
 
   interactNpc(npc) {
+    const [first] = newServices(npc, this.save);
+    if (meet(npc, this.save)) this.persist();
     if (npc.id === 'master') this.treeModal.open();
-    else if (npc.id === 'neris') this.adventureModal.open('forge');
-    else if (npc.id === 'fusion') this.adventureModal.open('fusion');
-    else if (['market','boxes','spirits','pact'].includes(npc.id)) this.adventureModal.open(npc.id);
-    else if (npc.id === 'company') this.adventureModal.open('party');
+    else if (npc.quote) this.adventureModal.talk(npc, first);
     else this.shopModal.open(npc.id);
   }
 
@@ -770,12 +760,14 @@ export class Game {
       if (u.stunned(this.time)) R.text('★', u.x, u.z, top + 0.35, { size: 13, color: '#ffe066' });
     }
 
-    // NPC adı yalnızca yaklaşınca ya da imleç üstündeyken belirir.
+    // NPC görevi yaklaşınca belirir. Ünlem: bakılmamış yeni bir iş ya da seçilebilir meslek var.
     const w = R.toWorld(this.input.mouse.sx, this.input.mouse.sy), hovered = this.pickNpc(w.x, w.z), near = this.nearestNpc(3.2);
     for (const n of this.npcs) {
-      if (n !== hovered && n !== near) continue;
-      R.text(n.name, n.x, n.z, 2.55, { size: 13, color: '#ffe08a' });
-      R.text(n.role, n.x, n.z, 2.12, { size: 10, color: '#fff3dc' });
+      const close = n === hovered || n === near;
+      R.text(n.name, n.x, n.z, close ? 2.55 : 2.15, { size: close ? 13 : 11, color: '#ffe08a' });
+      if (close) R.text(n.role, n.x, n.z, 2.12, { size: 10, color: '#fff3dc' });
+      const waiting = newServices(n, this.save).length || n.id === 'master' && availableAdvancements(this.save.classId, this.save.level).length;
+      if (waiting) R.text('!', n.x, n.z, (close ? 3.1 : 2.7) + Math.abs(Math.sin(this.time * 3)) * .15, { size: 24, color: '#ffd23f' });
     }
 
     // Diğer oyuncular / lobi yoldaşları
