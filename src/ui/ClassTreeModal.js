@@ -6,6 +6,7 @@
 import { canChangeClass, CLASS_LIST, CLASSES, childrenOf, lineage } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
 import { hex } from '../core/math.js';
+import { iconHtml } from '../art/pixel.js';
 
 export class ClassTreeModal {
   constructor(game) {
@@ -55,7 +56,7 @@ export class ClassTreeModal {
       const cls = ['tree-node', owned && 'owned', current && 'current', unlockable && 'unlockable',
         !owned && !reachable && 'locked', this.selected === c.id && 'selected'].filter(Boolean).join(' ');
       return `<button class="${cls}" data-cls="${c.id}" style="--c:${hex(c.color)}">
-        <span class="tn-icon">${c.icon}</span>
+        <span class="tn-icon">${iconHtml(c.icon)}</span>
         <span class="tn-name">${c.name}</span>
         <span class="tn-req">${current ? 'Aktif' : owned ? 'Açıldı' : 'Sv.' + c.reqLevel}</span>
       </button>`;
@@ -67,7 +68,7 @@ export class ClassTreeModal {
       if (!sk) return `<div class="sk-row empty"><span class="sk-key">${slot}</span><span class="sk-empty">— Bu kademede kilitli —</span></div>`;
       return `<div class="sk-row">
         <span class="sk-key">${slot}</span>
-        <span class="sk-ico">${sk.icon}</span>
+        <span class="sk-ico">${iconHtml(sk.icon)}</span>
         <div class="sk-body">
           <div class="sk-head"><b>${sk.name}</b><span>⏱ ${sk.cd}sn · 💧 ${sk.mana}</span></div>
           <div class="sk-desc">${sk.desc}</div>
@@ -135,7 +136,7 @@ export class ClassTreeModal {
           </div>
           <aside class="tree-detail">
             <div class="td-header" style="--c:${hex(sel.color)}">
-              <div class="td-ico">${sel.icon}</div>
+              <div class="td-ico">${iconHtml(sel.icon)}</div>
               <div>
                 <span class="td-role">${sel.role}</span>
                 <h3>${sel.name}</h3>

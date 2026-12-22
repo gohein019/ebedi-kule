@@ -5,6 +5,7 @@ import { Combat } from '../systems/Combat.js';
 import { addMemory } from '../systems/Adventure.js';
 import { Unit } from '../entities/Unit.js';
 import { CLASS_LOOKS } from '../entities/Models.js';
+import { drawDrop } from '../art/props.js';
 
 const EVENTS = {
   shrine: { name: 'Çatlak Sunak', note: 'İncele · 3 öz al, bir Seçkin muhafız uyanır.', color: 0xdba3ff },
@@ -124,27 +125,14 @@ export function drawExpedition(game, renderer) {
   for (const drop of loot) {
     if (renderer.offscreen(drop.x, drop.z)) continue;
     const color = TIER_COLORS[drop.tier];
-    const p = renderer.toScreen(drop.x, drop.z, 0.55 + Math.sin(time * 4) * 0.12);
-    renderer.groundCircle(drop.x, drop.z, 0.75, null, color, 1.3);
-    const ctx = renderer.ctx;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 9;
-    ctx.beginPath(); ctx.moveTo(p.x, p.y - 7); ctx.lineTo(p.x + 5, p.y);
-    ctx.lineTo(p.x, p.y + 7); ctx.lineTo(p.x - 5, p.y); ctx.closePath(); ctx.fill();
-    ctx.restore();
+    drawDrop(renderer, drop.x, drop.z, time, color);
     if (dist(game.player.x, game.player.z, drop.x, drop.z) < 8) {
       renderer.text(MEMORIES[drop.template].name, drop.x, drop.z, 1.48, { size: 11, color });
     }
   }
   if (e && !e.used && !game.save.eventClaims.includes(game.floor) && !game.level.portal.active) {
     const color = '#' + e.color.toString(16).padStart(6, '0');
-    renderer.groundCircle(e.x, e.z, 1.1, '#201a2c80', color, 2);
-    renderer.groundCircle(e.x, e.z, 0.55 + Math.sin(time * 2) * 0.13, null, color, 1);
-    renderer.addLight(e.x, e.z, 3, 0.65, color + '16');
-    renderer.text(e.name, e.x, e.z, 1.35, { color, size: 12 });
+    renderer.text(e.name, e.x, e.z, e.type === 'cache' ? 1.5 : 2.5, { color, size: 12 });
   }
 }
 

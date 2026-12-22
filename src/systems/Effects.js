@@ -1,6 +1,5 @@
 // Görsel efektler + zemin bölgeleri (gecikmeli/süreli alan hasarı).
 import { rand, rgba, hex } from '../core/math.js';
-import { TILT } from '../core/Renderer.js';
 
 export class Effects {
   constructor() {
@@ -91,8 +90,8 @@ export class Effects {
       if (z.age < delay) {
         // telegraf: dolan daire
         const k = z.age / delay;
-        R.groundCircle(z.x, z.z, z.r, rgba(col, 0.12), rgba(col, 0.8), 2);
-        R.groundCircle(z.x, z.z, z.r * k, rgba(col, 0.28));
+        R.groundCircle(z.x, z.z, z.r, rgba(col, 0.2), rgba(col, 0.95), 2);
+        R.groundCircle(z.x, z.z, z.r * k, rgba(col, 0.32));
       } else if (z.duration) {
         const pulse = 0.18 + Math.sin(t * 8) * 0.05;
         R.groundCircle(z.x, z.z, z.r, rgba(col, pulse), rgba(col, 0.6), 1.5);
@@ -119,7 +118,6 @@ export class Effects {
   drawAir(R) {
     const c = R.ctx;
     c.save();
-    c.globalCompositeOperation = 'lighter';
     for (const r of this.rings) {
       const k = 1 - r.life / r.max;
       const rad = r.r0 + (r.r1 - r.r0) * k;
@@ -127,14 +125,14 @@ export class Effects {
     }
     for (const s of this.slashes) {
       const k = s.life / s.max;
-      R.groundCone(s.x, s.z, s.r, s.angle, s.spread, rgba(s.color, 0.35 * k), rgba(s.color, 0.8 * k));
+      R.groundCone(s.x, s.z - .4, s.r, s.angle, s.spread, rgba(s.color, 0.7 * k), rgba(s.color, k), .55);
     }
     for (const p of this.particles) {
       const sp = R.toScreen(p.x, p.z, p.y);
-      const a = Math.min(1, p.life / p.max * 1.5);
+      const a = Math.min(1, p.life / p.max * 2.4);
       c.fillStyle = typeof p.color === 'number' ? rgba(p.color, a) : p.color;
-      const s = p.size;
-      c.fillRect(sp.x - s / 2, sp.y - s / 2, s, s);
+      const s = Math.max(1, Math.round(p.size / 1.9 * Math.min(1, a + .25)));
+      c.fillRect(sp.x - (s >> 1), sp.y - (s >> 1), s, s);
     }
     c.restore();
   }
@@ -148,4 +146,4 @@ export class Effects {
   }
 }
 
-export { hex, TILT };
+export { hex };

@@ -1,6 +1,6 @@
 # Ebedi Kule
 
-Eğik kamerayla oynanan fantastik kule tırmanışı. Kule Yankıları sürümü düşman ganimetini, karaktere bağlı Hafızaları, yetenek değişimlerini ve ortak karşılaşmaları ekler.
+Tepeden bakışlı, piksel sanatlı fantastik kule tırmanışı. Kule Yankıları sürümü düşman ganimetini, karaktere bağlı Hafızaları, yetenek değişimlerini ve ortak karşılaşmaları ekler.
 
 ## Başlat
 
@@ -36,3 +36,13 @@ Aynı yerel ağdan oyuna girmek için sunucuyu çalıştıran bilgisayarın yere
 ```sh
 npm test
 ```
+
+## Görünüm
+
+Bütün grafikler kodla üretilir, görsel dosyası gerekmez. Dünya 16 piksel = 1 birim ölçeğinde küçük bir tuvale çizilir ve tam kat büyütülür; tekerlek yakınlaştırmayı değiştirir.
+
+- `src/art/tiles.js`: bölge renkleri, zemin ve duvarlar
+- `src/art/props.js`: ağaç, kaya, tezgâh, kapı ve sandık gibi eşyalar
+- `src/entities/PixelActors.js`, `PixelEnemies.js`: karakterler ve yaratıklar
+- `src/entities/Models.js`: her mesleğin, NPC'nin ve düşmanın renk ve kıyafetleri
+- Yazı tipi: Jersey 15 (SIL Open Font License, `assets/fonts/OFL.txt`)

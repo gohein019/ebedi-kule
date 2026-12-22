@@ -12,6 +12,8 @@ import { availableAdvancements } from '../data/classes.js';
 import { xpToNext } from '../systems/Progression.js';
 import { floorTitle, isMainBossFloor, hubIsPublic, SINGLEPLAYER_CAP } from '../data/floors.js';
 import { hex } from '../core/math.js';
+import { iconHtml } from '../art/pixel.js';
+import { potionIcon } from '../art/title.js';
 
 export class HUD {
   constructor(game) {
@@ -45,6 +47,8 @@ export class HUD {
     };
     document.getElementById('btn-dev-toggle').classList.toggle('hidden', !this.game.devMode);
     document.getElementById('btn-dev-toggle').onclick = () => this.devPanel.classList.toggle('hidden');
+    document.getElementById('pot-hp-ico').innerHTML = potionIcon('#d8483c');
+    document.getElementById('pot-mp-ico').innerHTML = potionIcon('#3f8fd8');
     document.getElementById('pot-hp').onclick = () => this.game.player.usePotion(this.game, 'hp');
     document.getElementById('pot-mp').onclick = () => this.game.player.usePotion(this.game, 'mp');
 
@@ -95,12 +99,12 @@ export class HUD {
       const btn = document.createElement('button');
       btn.className = 'skill-slot' + (sk ? '' : ' locked');
       btn.innerHTML = sk
-        ? `<span class="s-ico">${sk.icon}</span>
+        ? `<span class="s-ico">${iconHtml(sk.icon)}</span>
            <span class="s-key">${slot}</span>
            <span class="s-mana">${sk.mana}</span>
            <span class="s-cd"></span>
            <div class="s-tip"><b>${sk.name}</b><small>${Number(sk.cd.toFixed(1))} sn · ${sk.mana} Mana</small><p>${sk.desc}</p></div>`
-        : `<span class="s-ico">🔒</span><span class="s-key">${slot}</span>
+        : `<span class="s-ico">${iconHtml('🔒')}</span><span class="s-key">${slot}</span>
            <div class="s-tip"><b>Boş Yuva</b><p>I → Yetenekler bölümünden bir yetenek tak.</p></div>`;
       if (sk) {
         btn.onclick = () => {
@@ -112,7 +116,7 @@ export class HUD {
       this.slotEls[slot] = { btn, cd: btn.querySelector('.s-cd'), sk };
     }
     const cls = p.cls;
-    document.getElementById('portrait-ico').textContent = cls.icon;
+    document.getElementById('portrait-ico').innerHTML = iconHtml(cls.icon);
     document.getElementById('portrait-ico').style.borderColor = hex(cls.color);
     document.getElementById('hero-class').textContent = cls.name;
   }
@@ -167,7 +171,7 @@ export class HUD {
     if (g.mode === 'hub') {
       const pub = hubIsPublic(g.hubFloor) || !!g.net.party;
       locEl.textContent = g.net.party ? `${g.hubFloor}. Kat · Özel Parti` : pub ? `Gök Meydanı (${g.hubFloor}. Kat Lobisi)` : `${g.hubFloor}. Kat Sığınağı`;
-      modeEl.textContent = pub ? `🌐 AÇIK LOBİ · ${g.net.onlineCount()} Oyuncu` : '🔥 GÜVENLİ SIĞINAK';
+      modeEl.textContent = pub ? `AÇIK LOBİ · ${g.net.onlineCount()} Oyuncu` : 'GÜVENLİ SIĞINAK';
       modeEl.className = 'mode-pill ' + (pub ? 'mp' : 'hub');
       objEl.textContent = `Sonraki Kat: ${g.hubFloor + 1}. Kat — Geçide yürü veya [F] ile tüccarlarla konuş`;
       this.chatBox.classList.toggle('hidden', !pub);
@@ -175,8 +179,8 @@ export class HUD {
       const mp = !!g.net.battle;
       locEl.textContent = floorTitle(g.floor);
       modeEl.textContent = mp
-        ? `🌐 ÇOK OYUNCULU · ${g.net.onlineCount()} Oyuncu`
-        : `🗡️ TEK OYUNCULU (${g.floor}/${SINGLEPLAYER_CAP})`;
+        ? `ÇOK OYUNCULU · ${g.net.onlineCount()} Oyuncu`
+        : `TEK OYUNCULU · ${g.floor}/${SINGLEPLAYER_CAP}`;
       modeEl.className = 'mode-pill ' + (mp ? 'mp' : 'sp');
       const left = g.level.portal.active ? 0 : g.remainingEnemies();
       objEl.textContent = mp && !g.net.battleReady ? 'Sunucuya bağlanılıyor · Sunucu uyanıyorsa yaklaşık bir dakika sürebilir…' : left > 0
@@ -257,42 +261,42 @@ export class HUD {
     if (!L) return;
     const c = this.mctx, W = this.mm.width, H = this.mm.height;
     c.clearRect(0, 0, W, H);
-    c.fillStyle = 'rgba(14,12,18,0.92)';
+    c.fillStyle = '#e8c48a';
     c.fillRect(0, 0, W, H);
     const sx = (W - 12) / L.W, sz = (H - 12) / L.H;
     const ox = 6, oz = 6;
-    c.strokeStyle = 'rgba(214,180,112,0.35)';
+    c.strokeStyle = '#8a5530';
     c.strokeRect(ox, oz, L.W * sx, L.H * sz);
 
     // engeller
-    c.fillStyle = 'rgba(120,110,100,0.45)';
+    c.fillStyle = '#b98a58';
     for (const o of L.obstacles) {
       if (o.w) c.fillRect(ox + o.x * sx, oz + o.z * sz, Math.max(2, o.w * sx), Math.max(2, o.d * sz));
       else c.fillRect(ox + o.x * sx - 1.5, oz + o.z * sz - 1.5, 3, 3);
     }
     // portal
-    c.fillStyle = L.portal.active ? '#6fe7ff' : '#777';
+    c.fillStyle = L.portal.active ? '#3f9acc' : '#8c7a70';
     c.beginPath(); c.arc(ox + L.portal.x * sx, oz + L.portal.z * sz, 4, 0, Math.PI * 2); c.fill();
 
     // NPC'ler
     for (const n of g.npcs) {
-      c.fillStyle = '#ffd56b';
+      c.fillStyle = '#7a4fb0';
       c.fillRect(ox + n.x * sx - 2, oz + n.z * sz - 2, 4, 4);
     }
     // Düşmanlar / müttefikler
     for (const u of g.units) {
       if (!u.alive || u === g.player) continue;
-      c.fillStyle = u.team === 'player' ? '#7dffa1' : u.isBoss ? '#ff3b3b' : '#e65c4f';
+      c.fillStyle = u.team === 'player' ? '#3f9a4a' : u.isBoss ? '#ff3b3b' : '#c93a2e';
       const r = u.isBoss ? 4.5 : 2.3;
       c.beginPath(); c.arc(ox + u.x * sx, oz + u.z * sz, r, 0, Math.PI * 2); c.fill();
     }
     // Uzak oyuncular
     for (const a of g.net.visibleActors()) {
-      c.fillStyle = '#6ec6ff';
+      c.fillStyle = '#2f7fb8';
       c.beginPath(); c.arc(ox + a.x * sx, oz + a.z * sz, 2.8, 0, Math.PI * 2); c.fill();
     }
     // Oyuncu
-    c.fillStyle = '#ffffff';
+    c.fillStyle = '#3a2018';
     c.beginPath(); c.arc(ox + g.player.x * sx, oz + g.player.z * sz, 3.4, 0, Math.PI * 2); c.fill();
   }
 }

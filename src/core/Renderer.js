@@ -1,24 +1,33 @@
 // ─────────────────────────────────────────────────────────────
-//  2.5D MOBA RENDERER (bağımlılıksız Canvas 2D)
-//  Dünya düzlemi (x, z), yükseklik y. Eğik ortografik izdüşüm:
-//    ekranX = (x - camX) * S
-//    ekranY = (z - camZ) * S * TILT - y * S * HEIGHT
-//  İleride Three.js'e geçmek istenirse yalnızca bu katman ve
-//  Models.js değiştirilir; oyun mantığı aynı kalır.
+//  PİKSEL RENDERER (bağımlılıksız Canvas 2D)
+//  Dünya önce küçük bir tuvale çizilir (16 piksel = 1 birim), sonra tam
+//  kat büyütülerek ekrana basılır. Böylece her şey aynı piksel boyundadır.
+//  Kamera tepeden bakar: ekranX = x, ekranY = z - yükseklik.
+//  Yazılar okunaklı kalsın diye büyütmeden sonra ekran çözünürlüğünde çizilir.
 // ─────────────────────────────────────────────────────────────
 import { clamp } from './math.js';
 
-export const TILT = 0.62;    // zemin sıkıştırma (kamera açısı ~52°)
-export const HEIGHT = 0.88;  // dikey yükseklik ölçeği
+export const TILE = 16;
+export const TILT = 1;
+export const HEIGHT = 1;
+
+// Işık kenarı düzenli noktalarla erir; keskin halka görünmez.
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const LIGHT_STEPS = 7;
 
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.screen = canvas.getContext('2d');
+    this.world = document.createElement('canvas');
+    this.wctx = this.world.getContext('2d');
     this.light = document.createElement('canvas');
     this.lctx = this.light.getContext('2d');
-    this.camX = 0; this.camZ = 0; this.S = 30;
+    this.ctx = this.screen;
+    this.left = 0; this.top = 0;      // görünümün sol üstü, dünya pikseli
+    this.zoom = 3;                     // bir dünya pikselinin CSS boyu
     this.lights = [];
+    this.labels = [];
     this.shake = 0;
     this.low = false;
     this.glows = new Map();
@@ -26,121 +35,120 @@ export class Renderer {
     window.addEventListener('resize', () => this.resize());
   }
 
-  setLow(enabled) {
-    if (this.low === enabled) return;
-    this.low = enabled;
-    this.resize();
-  }
+  setLow(enabled) { this.low = enabled; }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.low ? 1 : 1.5);
-    this.dpr = dpr;
-    this.W = window.innerWidth; this.H = window.innerHeight;
-    this.canvas.width = this.W * dpr;
-    this.canvas.height = this.H * dpr;
-    this.lightScale = this.low ? 0.42 : 0.6;
-    this.light.width = this.W * this.lightScale;
-    this.light.height = this.H * this.lightScale;
-    this.canvas.style.width = this.W + 'px';
-    this.canvas.style.height = this.H + 'px';
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.viewW = window.innerWidth; this.viewH = window.innerHeight;
+    this.canvas.width = Math.round(this.viewW * this.dpr);
+    this.canvas.height = Math.round(this.viewH * this.dpr);
+    this.canvas.style.width = this.viewW + 'px';
+    this.canvas.style.height = this.viewH + 'px';
+    this.W = this.viewW; this.H = this.viewH;
+    this.S = TILE * this.zoom;
   }
 
+  /** Ekrana yaklaşık 17 kare yükseklik sığdıran tam kat büyütme. */
+  defaultZoom() { return clamp(Math.round(Math.min(this.viewW / 440, this.viewH / 262)), 2, 6); }
+
   begin(camera, dt) {
-    this.camX = camera.x; this.camZ = camera.z; this.S = camera.zoom;
+    const device = Math.max(1, Math.round(camera.zoom * this.dpr));
+    this.device = device;
+    this.zoom = device / this.dpr;
+    const w = Math.ceil(this.canvas.width / device) + 2, h = Math.ceil(this.canvas.height / device) + 2;
+    if (this.world.width !== w || this.world.height !== h) {
+      this.world.width = this.light.width = w;
+      this.world.height = this.light.height = h;
+    }
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    const sx = (Math.random() - 0.5) * this.shake * 14;
-    const sy = (Math.random() - 0.5) * this.shake * 14;
-    const c = this.ctx;
-    c.setTransform(this.dpr, 0, 0, this.dpr, sx * this.dpr, sy * this.dpr);
-    c.clearRect(-50, -50, this.W + 100, this.H + 100);
+    const jolt = () => Math.round((Math.random() - .5) * this.shake * 9);
+    this.left = camera.x * TILE - this.viewW / this.zoom / 2 + jolt();
+    this.top = camera.z * TILE - this.viewH / this.zoom / 2 + jolt();
+    this.originX = Math.floor(this.left); this.originY = Math.floor(this.top);
+    this.ctx = this.wctx;
+    this.S = TILE; this.W = w; this.H = h;
+    this.wctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.wctx.imageSmoothingEnabled = false;
+    this.wctx.globalAlpha = 1;
     this.lights.length = 0;
+    this.labels.length = 0;
+  }
+
+  /** Dünyayı ekrana büyütür ve bekleyen yazıları çizer. */
+  present() {
+    const c = this.screen, k = this.device;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.world, Math.round((this.originX - this.left) * k), Math.round((this.originY - this.top) * k),
+      this.world.width * k, this.world.height * k);
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx = c;
+    this.S = TILE * this.zoom; this.W = this.viewW; this.H = this.viewH;
+    for (const l of this.labels) this.drawLabel(l);
   }
 
   addShake(v) { this.shake = clamp(this.shake + v, 0, 1.2); }
 
   toScreen(x, z, y = 0) {
-    return {
-      x: (x - this.camX) * this.S + this.W / 2,
-      y: (z - this.camZ) * this.S * TILT - y * this.S * HEIGHT + this.H / 2,
-    };
+    if (this.ctx === this.wctx) return { x: Math.round(x * TILE) - this.originX, y: Math.round((z - y) * TILE) - this.originY };
+    return { x: (x * TILE - this.left) * this.zoom, y: ((z - y) * TILE - this.top) * this.zoom };
   }
 
   toWorld(sx, sy) {
-    return {
-      x: (sx - this.W / 2) / this.S + this.camX,
-      z: (sy - this.H / 2) / (this.S * TILT) + this.camZ,
-    };
+    return { x: (sx / this.zoom + this.left) / TILE, z: (sy / this.zoom + this.top) / TILE };
   }
 
   /** Ekran dışında mı (kaba culling). */
   offscreen(x, z, margin = 4) {
     const p = this.toScreen(x, z);
     const m = margin * this.S;
-    return p.x < -m || p.x > this.W + m || p.y < -m * 1.5 || p.y > this.H + m;
+    return p.x < -m || p.x > this.W + m || p.y < -m || p.y > this.H + m * 1.5;
   }
 
-  /** Zemin üzerinde daire (ekranda elips). */
-  groundCircle(x, z, r, fill, stroke, lw = 2, y = 0) {
-    const c = this.ctx, p = this.toScreen(x, z, y);
-    c.beginPath();
-    c.ellipse(p.x, p.y, Math.max(0.1, r * this.S), Math.max(0.1, r * this.S * TILT), 0, 0, Math.PI * 2);
-    if (fill) { c.fillStyle = fill; c.fill(); }
-    if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); }
-  }
-
-  /** Zemin üzerinde koni / yay. */
-  groundCone(x, z, r, angle, spread, fill, stroke) {
-    const c = this.ctx;
-    c.beginPath();
-    const o = this.toScreen(x, z);
-    c.moveTo(o.x, o.y);
-    const steps = 18;
-    for (let i = 0; i <= steps; i++) {
-      const a = angle - spread / 2 + (spread * i) / steps;
-      const p = this.toScreen(x + Math.cos(a) * r, z + Math.sin(a) * r);
-      c.lineTo(p.x, p.y);
-    }
-    c.closePath();
-    if (fill) { c.fillStyle = fill; c.fill(); }
-    if (stroke) { c.strokeStyle = stroke; c.lineWidth = 2; c.stroke(); }
-  }
-
-  /** Dünya koordinatında kutu (duvar, sandık). x,z sol-üst köşe. */
-  box(x, z, w, d, h, top, front, side) {
-    const c = this.ctx;
-    const a = this.toScreen(x, z + d, 0), b = this.toScreen(x + w, z + d, 0);
-    const at = this.toScreen(x, z + d, h), bt = this.toScreen(x + w, z + d, h);
-    const ct = this.toScreen(x + w, z, h), dt = this.toScreen(x, z, h);
-    // ön yüz
-    c.fillStyle = front;
-    c.fillRect(at.x, at.y, b.x - a.x, a.y - at.y);
-    // üst yüz
-    c.fillStyle = top;
-    c.beginPath(); c.moveTo(dt.x, dt.y); c.lineTo(ct.x, ct.y); c.lineTo(bt.x, bt.y); c.lineTo(at.x, at.y); c.closePath(); c.fill();
-    if (side) {
-      c.strokeStyle = side; c.lineWidth = 1;
-      c.strokeRect(at.x + 0.5, at.y + 0.5, b.x - a.x - 1, a.y - at.y - 1);
+  /** Zemin üzerinde pikselleri net daire. */
+  groundCircle(x, z, r, fill, stroke, lw = 1, y = 0) {
+    const c = this.ctx, p = this.toScreen(x, z, y), R = Math.max(1, Math.round(r * this.S));
+    const t = Math.max(1, Math.min(3, Math.round(lw / 2))), inner = R - t;
+    for (let dy = -R; dy < R; dy++) {
+      const py = p.y + dy;
+      if (py < 0 || py >= this.H) continue;
+      const half = Math.round(Math.sqrt(R * R - (dy + .5) ** 2));
+      const hole = Math.abs(dy + .5) < inner ? Math.round(Math.sqrt(inner * inner - (dy + .5) ** 2)) : 0;
+      if (fill) { c.fillStyle = fill; c.fillRect(p.x - half, py, half * 2, 1); }
+      if (stroke) {
+        c.fillStyle = stroke;
+        if (!hole) c.fillRect(p.x - half, py, half * 2, 1);
+        else { c.fillRect(p.x - half, py, half - hole, 1); c.fillRect(p.x + hole, py, half - hole, 1); }
+      }
     }
   }
 
-  /** Silindir (sütun, kaya). */
-  cylinder(x, z, r, h, top, body, rim) {
-    const c = this.ctx, S = this.S;
-    const p0 = this.toScreen(x, z, 0), p1 = this.toScreen(x, z, h);
-    const rx = r * S, ry = r * S * TILT;
-    c.fillStyle = body;
-    c.beginPath();
-    c.ellipse(p0.x, p0.y, rx, ry, 0, 0, Math.PI);
-    c.lineTo(p1.x - rx, p1.y);
-    c.ellipse(p1.x, p1.y, rx, ry, 0, Math.PI, 0, true);
-    c.closePath(); c.fill();
-    // gölgelendirme şeridi
-    const g = c.createLinearGradient(p0.x - rx, 0, p0.x + rx, 0);
-    g.addColorStop(0, 'rgba(0,0,0,0.35)'); g.addColorStop(0.45, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0.45)');
-    c.fillStyle = g; c.fill();
-    c.fillStyle = top;
-    c.beginPath(); c.ellipse(p1.x, p1.y, rx, ry, 0, 0, Math.PI * 2); c.fill();
-    if (rim) { c.strokeStyle = rim; c.lineWidth = 1.5; c.stroke(); }
+  /** Karakter gölgesi: basık, tek ton elips. */
+  shadow(x, z, r) {
+    const c = this.ctx, p = this.toScreen(x, z), rx = Math.round(r * TILE), ry = Math.max(2, Math.round(rx * .42));
+    c.fillStyle = 'rgba(40,18,30,.3)';
+    for (let dy = -ry; dy < ry; dy++) {
+      const half = Math.round(rx * Math.sqrt(1 - ((dy + .5) / ry) ** 2));
+      c.fillRect(p.x - half, p.y + dy, half * 2, 1);
+    }
+  }
+
+  /** Koni ya da hilal; from iç yarıçap oranıdır. */
+  groundCone(x, z, r, angle, spread, fill, stroke, from = 0) {
+    const c = this.ctx, o = this.toScreen(x, z), R = Math.round(r * this.S), low = R * from;
+    for (let dy = -R; dy <= R; dy++) {
+      let start = null, paint = null;
+      const flush = (end) => { if (paint) { c.fillStyle = paint; c.fillRect(o.x + start, o.y + dy, end - start, 1); } };
+      for (let dx = -R; dx <= R + 1; dx++) {
+        const d = Math.hypot(dx, dy);
+        let a = Math.atan2(dy, dx) - angle;
+        a = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / (spread / 2);
+        // Hilalin uçları incelir.
+        const inside = d <= R && a <= 1 && d >= low + (R - low) * (from ? a * a : 0);
+        const next = !inside ? null : stroke && (d > R - 1.6 || (!from && a > .96)) ? stroke : fill;
+        if (next !== paint) { flush(dx); start = dx; paint = next; }
+      }
+    }
   }
 
   /** Işık kaynağı ekle (frame başına). */
@@ -148,79 +156,73 @@ export class Renderer {
     if (!this.offscreen(x, z, radius)) this.lights.push({ x, z, radius, intensity, color });
   }
 
-  /** Karanlık katmanı + ışık delikleri + renkli parıltı. */
-  drawLighting(darkness, tint) {
+  /** Gölge katmanı ve basamaklı ışık halkaları. */
+  drawLighting(darkness, tint = '#1a1030') {
     if (darkness <= 0) return;
-    const l = this.lctx, dpr = this.lightScale;
-    l.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const l = this.lctx, c = this.ctx;
     l.globalCompositeOperation = 'source-over';
+    l.globalAlpha = 1;
     l.clearRect(0, 0, this.W, this.H);
-    l.fillStyle = tint || `rgba(5,4,10,${darkness})`;
-    l.globalAlpha = tint ? darkness : 1;
+    l.globalAlpha = darkness;
+    l.fillStyle = tint;
     l.fillRect(0, 0, this.W, this.H);
-    l.globalAlpha = 1;
     l.globalCompositeOperation = 'destination-out';
-    for (const li of this.lights) {
-      const p = this.toScreen(li.x, li.z, 0.5);
-      const r = li.radius * this.S;
-      const sprite = this.lightSprite(null);
-      l.globalAlpha = li.intensity;
-      l.drawImage(sprite, p.x - r, p.y - r * .8, r * 2, r * 1.6);
-    }
-    l.globalAlpha = 1;
-    const c = this.ctx;
-    c.save();
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(this.light, 0, 0, this.canvas.width, this.canvas.height);
-    c.restore();
-    // renkli parıltılar
-    c.save();
+    const each = (ctx, color) => {
+      for (const li of this.lights) {
+        if (color && !li.color) continue;
+        const p = this.toScreen(li.x, li.z, .5), r = Math.max(4, Math.round(li.radius * TILE * (color ? .7 : 1) / 4) * 4);
+        ctx.globalAlpha = color ? 1 : Math.min(1, li.intensity);
+        ctx.drawImage(this.lightSprite(color ? li.color : null, r), p.x - r, p.y - r);
+      }
+      ctx.globalAlpha = 1;
+    };
+    each(l, false);
+    c.drawImage(this.light, 0, 0);
     c.globalCompositeOperation = 'lighter';
-    for (const li of this.lights) {
-      if (!li.color) continue;
-      const p = this.toScreen(li.x, li.z, 0.5);
-      const r = li.radius * this.S * 0.7;
-      const sprite = this.lightSprite(li.color);
-      c.drawImage(sprite, p.x - r, p.y - r * .75, r * 2, r * 1.5);
-    }
-    c.restore();
+    each(c, true);
+    c.globalCompositeOperation = 'source-over';
   }
 
-  lightSprite(color) {
-    const key = color || 'shadow';
+  lightSprite(color, r = 32) {
+    const key = `${color}/${r}`;
     let sprite = this.glows.get(key);
     if (sprite) return sprite;
+    if (this.glows.size > 200) this.glows.delete(this.glows.keys().next().value);
     sprite = document.createElement('canvas');
-    sprite.width = sprite.height = 64;
+    sprite.width = sprite.height = r * 2;
     const g = sprite.getContext('2d');
-    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, color || '#000');
-    if (!color) grad.addColorStop(.55, '#0009');
-    grad.addColorStop(1, '#0000');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 64);
+    g.fillStyle = color || '#000';
+    for (let y = 0; y < r * 2; y++) for (let x = 0; x < r * 2; x++) {
+      const d = Math.hypot(x + .5 - r, y + .5 - r) / r;
+      if (d >= 1) continue;
+      const k = Math.min(1, (1 - d) * 1.5), smooth = k * k * (3 - 2 * k);
+      const level = Math.floor(smooth * LIGHT_STEPS + BAYER[(y & 3) * 4 + (x & 3)] / 16) / LIGHT_STEPS;
+      if (level > 0) { g.globalAlpha = Math.min(1, level); g.fillRect(x, y, 1, 1); }
+    }
     this.glows.set(key, sprite);
     return sprite;
   }
 
-  /** Can barı (overhead). */
-  bar(x, z, y, w, pct, color, back = 'rgba(0,0,0,0.65)', h = 5) {
-    const c = this.ctx, p = this.toScreen(x, z, y);
-    const px = Math.round(p.x - w / 2), py = Math.round(p.y);
-    c.fillStyle = back; c.fillRect(px - 1, py - 1, w + 2, h + 2);
-    c.fillStyle = color; c.fillRect(px, py, Math.max(0, w * pct), h);
-    c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(px, py, Math.max(0, w * pct), Math.ceil(h / 2));
+  /** Piksel can barı; w eski ölçekte CSS genişliğidir. */
+  bar(x, z, y, w, pct, color, back = '#3a2018', h = 5) {
+    const c = this.ctx, p = this.toScreen(x, z, y), W = Math.round(w / 2.4), H = h > 4 ? 2 : 1;
+    const px = p.x - (W >> 1);
+    c.fillStyle = back; c.fillRect(px - 1, p.y - 1, W + 2, H + 2);
+    c.fillStyle = '#7d5a48'; c.fillRect(px, p.y, W, H);
+    c.fillStyle = color; c.fillRect(px, p.y, Math.ceil(W * clamp(pct, 0, 1)), H);
   }
 
-  text(str, x, z, y, { size = 13, color = '#fff', weight = 600, outline = 'rgba(0,0,0,0.85)', font = 'Cinzel', alpha = 1 } = {}) {
-    const c = this.ctx, p = this.toScreen(x, z, y);
-    c.save();
+  /** Yazılar kuyruğa girer, dünya büyütüldükten sonra keskin basılır. */
+  text(str, x, z, y, opts = {}) { this.labels.push({ str, x, z, y, ...opts }); }
+
+  drawLabel({ str, x, z, y, size = 13, color = '#fff', outline = '#3a2018', alpha = 1 }) {
+    const c = this.screen, p = this.toScreen(x, z, y);
     c.globalAlpha = alpha;
-    c.font = `${weight} ${size}px ${font}, Georgia, serif`;
+    c.font = `${Math.round(size * 1.6)}px "Jersey 15", monospace`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.lineWidth = 3.5; c.strokeStyle = outline; c.lineJoin = 'round';
-    c.strokeText(str, p.x, p.y);
-    c.fillStyle = color; c.fillText(str, p.x, p.y);
-    c.restore();
+    c.lineWidth = 4; c.strokeStyle = outline; c.lineJoin = 'miter'; c.miterLimit = 2;
+    c.strokeText(str, Math.round(p.x), Math.round(p.y));
+    c.fillStyle = color; c.fillText(str, Math.round(p.x), Math.round(p.y));
+    c.globalAlpha = 1;
   }
 }

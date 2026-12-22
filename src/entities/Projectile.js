@@ -71,29 +71,18 @@ export class Projectile {
   }
 
   draw(R) {
-    const c = R.ctx;
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < this.trail.length; i++) {
-      const p = this.trail[i], s = R.toScreen(p.x, p.z, this.y);
-      const a = (i / this.trail.length) * 0.4;
-      c.fillStyle = rgba(this.color, a);
-      c.beginPath(); c.arc(s.x, s.y, R.S * 0.12 * this.size * (i / this.trail.length + 0.3), 0, Math.PI * 2); c.fill();
-    }
-    const p = R.toScreen(this.x, this.z, this.y);
-    const r = R.S * 0.42 * this.size;
-    if (R.low) {
-      c.drawImage(R.lightSprite(rgba(this.color, .8)), p.x - r, p.y - r, r * 2, r * 2);
-      c.fillStyle = '#fff3cf';
-      c.fillRect(p.x - 1.2, p.y - 1.2, 2.4, 2.4);
-      c.restore();
-      return;
-    }
-    const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-    g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.35, rgba(this.color, 0.9)); g.addColorStop(1, rgba(this.color, 0));
-    c.fillStyle = g;
-    c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.fill();
-    c.restore();
-    R.addLight(this.x, this.z, 2.5 * this.size, 0.5);
+    const c = R.ctx, k = Math.max(1, Math.round(this.size * 1.6));
+    this.trail.forEach((q, i) => {
+      const s = R.toScreen(q.x, q.z, this.y * .6), w = Math.max(1, Math.round(k * i / this.trail.length));
+      c.fillStyle = rgba(this.color, .15 + i / this.trail.length * .5);
+      c.fillRect(s.x - w, s.y - w, w * 2, w * 2);
+    });
+    const p = R.toScreen(this.x, this.z, this.y * .6), disc = (r, color) => {
+      c.fillStyle = color;
+      c.fillRect(p.x - r, p.y - r + 1, r * 2, r * 2 - 2); c.fillRect(p.x - r + 1, p.y - r, r * 2 - 2, r * 2);
+    };
+    R.shadow(this.x, this.z, .22 * this.size);
+    disc(k + 3, '#3a2018'); disc(k + 2, rgba(this.color, 1)); disc(k, '#fff8dc');
+    R.addLight(this.x, this.z, 2.2 * this.size, 0.5);
   }
 }

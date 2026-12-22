@@ -22,7 +22,9 @@ import { addXp } from './systems/Progression.js';
 import { Effects } from './systems/Effects.js';
 import { Player } from './entities/Player.js';
 import { Unit, Boss } from './entities/Unit.js';
-import { drawEntity, drawPortal, NPC_LOOKS } from './entities/Models.js';
+import { drawEntity, NPC_LOOKS } from './entities/Models.js';
+import { drawChest, drawEvent, drawGate } from './art/props.js';
+import { TitleScene } from './art/title.js';
 import { Level } from './world/Level.js';
 import { NetClient } from './net/NetClient.js';
 import { HUD } from './ui/HUD.js';
@@ -36,7 +38,8 @@ export class Game {
   constructor(canvas) {
     this.devMode = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     this.renderer = new Renderer(canvas);
-    this.camera = new Camera();
+    this.camera = new Camera(this.renderer);
+    this.titleScene = new TitleScene(document.getElementById('title-canvas'));
     this.input = new Input(canvas);
     this.fx = new Effects();
     this.net = new NetClient(this);
@@ -207,7 +210,7 @@ export class Game {
       } else if (key === '1') this.player.usePotion(this, 'hp');
       else if (key === '2') this.player.usePotion(this, 'mp');
       else if (key === 's') this.stopPlayer();
-      else if (key === ' ') this.camera.snap(this.player);
+      else if (key === ' ') this.camera.snap(this.player, this.level);
       else if (key === 'y') {
         this.camera.locked = !this.camera.locked;
         this.hud.toast(this.camera.locked ? 'Kamera kilitlendi' : 'Serbest kamera');
@@ -272,7 +275,7 @@ export class Game {
     p.alive = true;
     p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.6));
     this.units.push(p);
-    this.camera.snap(p);
+    this.camera.snap(p, this.level);
 
     if (this.net.party || isMultiplayerFloor(floor)) {
       this.net.join(`${this.net.party ? `party:${this.net.party}:` : ''}floor:${floor}`, true);
@@ -334,7 +337,7 @@ export class Game {
     p.alive = true;
     p.hp = p.maxHp; p.mp = p.maxMp;
     this.units.push(p);
-    this.camera.snap(p);
+    this.camera.snap(p, this.level);
 
     // Sığınak NPC'leri
     const W = this.level.W, H = this.level.H;
@@ -560,7 +563,7 @@ export class Game {
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
     try {
-      if (this.mode === 'title') return;
+      if (this.mode === 'title') { this.titleScene.draw(ts / 1000); return; }
       this.update(dt);
       this.render(dt);
       if (ts >= this.nextHudAt) { this.hud.update(); this.nextHudAt = ts + 75; }
@@ -615,7 +618,7 @@ export class Game {
       this.simulate(dt);
       collectLoot(this);
     }
-    this.camera.update(dt, this.player, this.input, this.renderer);
+    this.camera.update(dt, this.player, this.input, this.renderer, this.level);
 
     // Bekleyen NPC'ye vardıysa konuş
     if (this.pendingNpc && dist(this.player.x, this.player.z, this.pendingNpc.x, this.pendingNpc.z) < 2.8) {
@@ -647,33 +650,43 @@ export class Game {
   }
 
   render(dt) {
-    const R = this.renderer, c = R.ctx, L = this.level, p = this.player;
+    const R = this.renderer, L = this.level, p = this.player;
     R.begin(this.camera, dt);
+    const c = R.ctx;
 
-    // Arka plan boşluğu
-    c.fillStyle = '#09080d';
+    c.fillStyle = '#120c12';
     c.fillRect(0, 0, R.W, R.H);
 
     L.drawFloor(R);
     L.drawBackWalls(R, this.time);
 
-    // Zemin efektleri + oyuncu menzil/hedef halkası
-    R.groundCircle(p.x, p.z, p.radius * 1.35, null, 'rgba(120,255,170,0.55)', 2);
     if (this.hoveredUnit && this.hoveredUnit.alive) {
-      R.groundCircle(this.hoveredUnit.x, this.hoveredUnit.z, this.hoveredUnit.radius * 1.35, 'rgba(255,60,60,0.14)', 'rgba(255,80,80,0.85)', 2);
+      R.groundCircle(this.hoveredUnit.x, this.hoveredUnit.z, this.hoveredUnit.radius * 1.35, 'rgba(255,90,60,0.22)', '#ff6a4a', 2);
+    }
+    for (const u of this.units) if (u.alive && u.mark) R.groundCircle(u.x, u.z, u.radius * 1.6, null, '#ffd45a', 2);
+    if (this.rift && !this.save.riftClaims.includes(this.floor)) {
+      R.groundCircle(this.rift.x, this.rift.z, BALANCE.rift.radius, 'rgba(150,90,210,.12)', '#b07fe0', 2);
+      R.groundCircle(this.rift.x, this.rift.z, 1.1 + Math.sin(this.time * 3) * .08, 'rgba(80,40,120,.7)', '#e6b8ff', 2);
     }
     this.fx.drawGround(R, this.time);
 
-    // Portal
-    const pCol = this.mode === 'hub' ? '#7be8ff' : isBossFloor(this.floor) ? '#ffd56b' : '#7be8ff';
-    drawPortal(c, R, L.portal.x, L.portal.z, L.portal.active, this.time, pCol);
-    if (L.portal.active) {
-      R.addLight(L.portal.x, L.portal.z, 6, 0.9, 'rgba(110,210,255,0.22)');
-      R.text(L.portal.label, L.portal.x, L.portal.z, 3.1, { size: 12, color: '#d8f6ff' });
-    }
-
     // Derinlik sıralı çizim (z küçükten büyüğe)
-    const list = L.drawables(R, this.time);
+    const list = L.drawables(R, this.time, p);
+    const gate = L.portal;
+    list.push({ z: gate.z + .3, draw: () => drawGate(R, gate.x, gate.z, gate.active, this.time, L) });
+    if (gate.active) {
+      if (L.darkness) R.addLight(gate.x, gate.z, 5, 0.9, 'rgba(110,220,255,0.12)');
+      R.text(gate.label, gate.x, gate.z, 4, { size: 12, color: '#fff3cf' });
+    }
+    const event = this.floorEvent;
+    if (event && !event.used && !this.save.eventClaims.includes(this.floor) && !gate.active) {
+      list.push({ z: event.z, draw: () => drawEvent(R, event, this.time, event.color) });
+    }
+    const box = this.floorChest;
+    if (box && !this.save.chest.opened) {
+      list.push({ z: box.z, draw: () => drawChest(R, box.x, box.z, this.time) });
+      R.text('Kat sandığı · F', box.x, box.z, 1.5, { color: '#ffe6a8', size: 11 });
+    }
 
     for (const u of this.units) {
       if ((!u.alive && u !== p) || R.offscreen(u.x, u.z, (u.scale || 1) * 3)) continue;
@@ -681,7 +694,7 @@ export class Game {
         z: u.z,
         draw: () => {
           for (const b of (u.netBuffs || u.buffs)) {
-            if (b.color) R.groundCircle(u.x, u.z, u.radius * 1.5, null, hex(b.color), 2);
+            if (b.color) R.groundCircle(u.x, u.z, u.radius * 1.5, null, hex(b.color), 1);
           }
           drawEntity(c, R, u, this.time);
         },
@@ -692,7 +705,6 @@ export class Game {
       list.push({
         z: n.z,
         draw: () => {
-          R.groundCircle(n.x, n.z, 0.75, 'rgba(255,213,107,0.12)', 'rgba(255,213,107,0.5)', 1.5);
           drawEntity(c, R, n, this.time);
         },
       });
@@ -702,7 +714,7 @@ export class Game {
       list.push({
         z: a.z,
         draw: () => {
-          R.groundCircle(a.x, a.z, 0.6, null, 'rgba(110,198,255,0.5)', 1.5);
+          R.groundCircle(a.x, a.z, 0.6, null, 'rgba(110,198,255,0.7)', 1);
           drawEntity(c, R, a, this.time);
         },
       });
@@ -712,62 +724,50 @@ export class Game {
     for (const it of list) it.draw();
 
     for (const pr of this.projectiles) if (!R.offscreen(pr.x, pr.z, 4)) pr.draw(R);
-    L.drawFrontWall(R);
 
     // Oyuncu ışığı + aydınlatma katmanı
-    R.addLight(p.x, p.z, 9.5, 1.0, 'rgba(255,220,170,0.08)');
-    R.drawLighting(L.darkness, L.pal.fog);
+    R.addLight(p.x, p.z, 8.5, .8);
+    R.drawLighting(L.darkness, L.shade);
 
-    // Işık üstü efektler, isimlikler ve hasar sayıları
     drawExpedition(this, R);
     if (this.rift && !this.save.riftClaims.includes(this.floor)) {
-      const r = this.rift;
-      R.groundCircle(r.x,r.z,BALANCE.rift.radius,'#78589b19','#b598da',1);
-      R.groundCircle(r.x,r.z,1.1,'#3f294f88','#e9b6f7',2);
-      R.text(p.inRift ? 'Yarık · Halkadan çıkarak çekil' : 'Yarık · [F] Meydan oku', r.x,r.z,1.1,{color:'#edc9ff',size:12});
-    }
-    const chest = this.floorChest;
-    if (chest && !this.save.chest.opened) {
-      const sp = R.toScreen(chest.x, chest.z), k = Math.max(1, Math.round(R.S / 16));
-      c.fillStyle = '#281b20'; c.fillRect(sp.x - 7*k, sp.y-8*k, 14*k, 8*k);
-      c.fillStyle = '#925c35'; c.fillRect(sp.x - 6*k, sp.y-7*k, 12*k, 6*k);
-      c.fillStyle = '#efc583'; c.fillRect(sp.x - 6*k, sp.y-5*k, 12*k, k);
-      c.fillRect(sp.x-k, sp.y-5*k, 2*k, 3*k);
-      R.text('Kat sandığı · F', chest.x, chest.z, 1.35, { color: '#ffdc9a', size: 12 });
+      R.text(p.inRift ? 'Yarık · Halkadan çıkarak çekil' : 'Yarık · [F] Meydan oku', this.rift.x, this.rift.z, 1.3, { color: '#f0d4ff', size: 12 });
     }
     this.fx.drawAir(R);
     this.drawNameplates(R);
     this.fx.drawTexts(R);
+    R.present();
   }
 
   drawNameplates(R) {
     const p = this.player;
-    // Oyuncu
-    R.bar(p.x, p.z, 2.25, 54, p.hp / p.maxHp, '#52e07a');
-    R.bar(p.x, p.z, 2.13, 54, p.mp / p.maxMp, '#59b4ff', 'rgba(0,0,0,0.6)', 3);
-    R.text(`${TITLES[this.save.title]?.name ? TITLES[this.save.title].name + ' · ' : ''}Sv.${this.save.level} ${p.name}`, p.x, p.z, 2.52, { size: 11, color: '#e9ffe9' });
-    if (p.bubble && p.bubble.until > this.time) {
-      R.text(`«${p.bubble.text}»`, p.x, p.z, 2.95, { size: 12, color: '#fff6cc' });
+    // Oyuncu: barlar yalnızca katlarda, isim yalnızca sığınakta görünür.
+    if (this.mode === 'floor') {
+      R.bar(p.x, p.z, 2.05, 48, p.hp / p.maxHp, '#6bd05a');
+      R.bar(p.x, p.z, 1.88, 48, p.mp / p.maxMp, '#5ab0f0', undefined, 3);
+    } else {
+      R.text(`${TITLES[this.save.title]?.name ? TITLES[this.save.title].name + ' · ' : ''}${p.name}`, p.x, p.z, 2.1, { size: 11, color: '#f4ffe6' });
     }
+    if (p.bubble && p.bubble.until > this.time) R.text(`«${p.bubble.text}»`, p.x, p.z, 2.6, { size: 12, color: '#fff6cc' });
 
-    // Düşmanlar & çağrılanlar
+    // Düşmanlar & çağrılanlar: sakin ve sağlam olanların barı gizli kalır.
     for (const u of this.units) {
       if (!u.alive || u === p || R.offscreen(u.x, u.z, 3)) continue;
-      const top = (u.scale || 1) * 1.95;
-      if (u.mark) R.groundCircle(u.x, u.z, u.radius * 1.45, null, '#f5c878', 1.7);
-      const col = u.team === 'player' ? '#7dffa1' : u.isBoss ? '#ff4747' : u.rank === 'elite' ? '#d79bff' : u.rank === 'veteran' ? '#74baff' : '#e05347';
-      R.bar(u.x, u.z, top, u.isBoss ? 86 : 42, u.hp / u.maxHp, col);
-      if (u.isBoss || u.isCompanion || u.rank === 'elite' || u === this.hoveredUnit) {
-        R.text(u.rank && u.rank !== 'normal' && !u.isBoss ? `${RANKS[u.rank].name} · ${u.name}` : u.name, u.x, u.z, top + 0.3, { size: u.isBoss ? 13 : 11, color: u.isBoss ? '#ffd56b' : '#ffd0c8' });
+      const top = u.isBoss ? 4.2 : u.shape === 'blob' ? 1.5 : 2;
+      const col = u.team === 'player' ? '#7ddf7a' : u.isBoss ? '#ef4a3c' : u.rank === 'elite' ? '#cf86ff' : u.rank === 'veteran' ? '#64aef5' : '#ef5a48';
+      if (!u.isBoss && (u.hp < u.maxHp || u.rank === 'elite' || u === this.hoveredUnit)) R.bar(u.x, u.z, top, 38, u.hp / u.maxHp, col);
+      if (u.rank === 'elite' || u === this.hoveredUnit) {
+        R.text(u.rank && u.rank !== 'normal' && !u.isBoss ? `${RANKS[u.rank].name} · ${u.name}` : u.name, u.x, u.z, top + 0.4, { size: 11, color: u.isBoss ? '#ffd56b' : '#ffe3d2' });
       }
-      if (u.stunned(this.time)) R.text('★', u.x, u.z, top + 0.25, { size: 13, color: '#ffe066' });
+      if (u.stunned(this.time)) R.text('★', u.x, u.z, top + 0.35, { size: 13, color: '#ffe066' });
     }
 
-    // NPC'ler
+    // NPC adı yalnızca yaklaşınca ya da imleç üstündeyken belirir.
+    const w = R.toWorld(this.input.mouse.sx, this.input.mouse.sy), hovered = this.pickNpc(w.x, w.z), near = this.nearestNpc(3.2);
     for (const n of this.npcs) {
-      if (R.offscreen(n.x, n.z, 4)) continue;
-      R.text(n.name, n.x, n.z, 2.35, { size: 12, color: '#ffd56b' });
-      R.text(n.role, n.x, n.z, 2.08, { size: 10, color: '#d8cbb0', weight: 500 });
+      if (n !== hovered && n !== near) continue;
+      R.text(n.name, n.x, n.z, 2.55, { size: 13, color: '#ffe08a' });
+      R.text(n.role, n.x, n.z, 2.12, { size: 10, color: '#fff3dc' });
     }
 
     // Diğer oyuncular / lobi yoldaşları
