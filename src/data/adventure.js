@@ -37,7 +37,7 @@ export const SLOT_EFFECTS = {
   charm: { ember: 'Hafıza düşme olasılığını artırır', frost: 'Azami manayı artırır', storm: 'Azami manayı artırır', leech: 'Azami manayı artırır', fracture: 'Hafıza düşme olasılığını artırır' },
 };
 export const GLYPHS = {
-  ember: { name: 'Kor İzi', color: 0xff8144, note: 'Hasarlı yeteneklere yanma ekler. Okçu ve Korucu Q’su Ateşli Ok olur.' },
+  ember: { name: 'Kor İzi', color: 0xff8144, note: 'Hasarlı yeteneklere yanma ekler. Okçu ve Korucunun 1. yeteneği Ateşli Ok olur.' },
   frost: { name: 'Ayaz İzi', color: 0x88ddff, note: 'Hasarlı yetenek hedefi kısa süre yavaşlatır.' },
   surge: { name: 'Akış İzi', color: 0xaeecaa, note: 'Hasarsız yetenekler dahil bekleme süresini ve mana maliyetini düşürür.' },
   echo: { name: 'Çan Yankısı', floor: 10, color: 0xb5baff, note: 'İlk isabetin yerinde gecikmeli bir çan patlaması bırakır. 10. kat bossundan öğrenilir.' },
