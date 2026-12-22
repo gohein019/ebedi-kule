@@ -3,7 +3,7 @@
 //  Çırak → 4 Temel Sınıf (Sv.10) → 8 İleri Sınıf (Sv.25)
 //  SVG bağlantı çizgileri ile tam ağaç görünümü + sınıf seçimi.
 // ─────────────────────────────────────────────────────────────
-import { canChangeClass, CLASS_LIST, CLASSES, childrenOf, lineage } from '../data/classes.js';
+import { canChangeClass, CLASS_LIST, CLASSES, childrenOf, lineage, SLOT_KEYS } from '../data/classes.js';
 import { SKILLS } from '../data/skills.js';
 import { hex } from '../core/math.js';
 import { iconHtml } from '../art/pixel.js';
@@ -65,9 +65,9 @@ export class ClassTreeModal {
     const skillsHtml = ['Q', 'W', 'E', 'R'].map((slot) => {
       const sid = sel.skills[slot];
       const sk = sid ? SKILLS[sid] : null;
-      if (!sk) return `<div class="sk-row empty"><span class="sk-key">${slot}</span><span class="sk-empty">— Bu kademede kilitli —</span></div>`;
+      if (!sk) return `<div class="sk-row empty"><span class="sk-key">${SLOT_KEYS[slot]}</span><span class="sk-empty">— Bu kademede kilitli —</span></div>`;
       return `<div class="sk-row">
-        <span class="sk-key">${slot}</span>
+        <span class="sk-key">${SLOT_KEYS[slot]}</span>
         <span class="sk-ico">${iconHtml(sk.icon)}</span>
         <div class="sk-body">
           <div class="sk-head"><b>${sk.name}</b><span>⏱ ${sk.cd}sn · 💧 ${sk.mana}</span></div>

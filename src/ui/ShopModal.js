@@ -56,14 +56,14 @@ export class ShopModal {
         <div class="shop-item">
           <div>
             <b>🧪 Kızıl Can İksiri (Çantada: ${s.potions.hp})</b>
-            <p>[1] tuşuyla anında canının %45'ini doldurur.</p>
+            <p>[Q] tuşuyla anında canının %45'ini doldurur.</p>
           </div>
           <button class="btn-gold" id="buy-hp" ${s.gold < POTION_PRICES.hp ? 'disabled' : ''}>🪙 ${POTION_PRICES.hp}</button>
         </div>
         <div class="shop-item">
           <div>
             <b>💧 Gök Mana İksiri (Çantada: ${s.potions.mp})</b>
-            <p>[2] tuşuyla anında mananın %50'sini doldurur.</p>
+            <p>[E] tuşuyla anında mananın %50'sini doldurur.</p>
           </div>
           <button class="btn-gold" id="buy-mp" ${s.gold < POTION_PRICES.mp ? 'disabled' : ''}>🪙 ${POTION_PRICES.mp}</button>
         </div>

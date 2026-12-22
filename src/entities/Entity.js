@@ -18,6 +18,8 @@ export class Entity {
     this.status = { stunUntil: 0, rootUntil: 0, slowPct: 0, slowUntil: 0, dots: [] };
     this.buffs = [];   // { id, until, mods, color }
     this.shield = 0;
+    this.pushX = 0; this.pushZ = 0; // itilme hızı
+    this.flinchUntil = 0;
     this.isBoss = false;
   }
 
@@ -68,6 +70,12 @@ export class Entity {
     this.flash = Math.max(0, this.flash - dt);
     this.attackAnim = Math.max(0, this.attackAnim - dt * 3);
     this.attackCd = Math.max(0, this.attackCd - dt);
+    if (this.pushX || this.pushZ) {
+      this.x += this.pushX * dt; this.z += this.pushZ * dt;
+      const k = Math.exp(-10 * dt);
+      this.pushX *= k; this.pushZ *= k;
+      if (Math.hypot(this.pushX, this.pushZ) < .3) this.pushX = this.pushZ = 0;
+    }
     if (this.buffs.length) {
       const before = this.buffs.length;
       this.buffs = this.buffs.filter((b) => b.until > now);

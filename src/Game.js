@@ -19,8 +19,10 @@ import { dist, rand, hex } from './core/math.js';
 import { CLASSES, availableAdvancements, canChangeClass } from './data/classes.js';
 import { isBossFloor, isMainBossFloor, isMultiplayerFloor, hubIsPublic, SINGLEPLAYER_CAP, floorTitle } from './data/floors.js';
 import { addXp } from './systems/Progression.js';
+import { Feedback } from './systems/Feedback.js';
+import { Sound } from './core/Sound.js';
 import { Effects } from './systems/Effects.js';
-import { Player } from './entities/Player.js';
+import { Player, SLOTS } from './entities/Player.js';
 import { Unit, Boss } from './entities/Unit.js';
 import { drawEntity, NPC_LOOKS } from './entities/Models.js';
 import { drawChest, drawEvent, drawGate } from './art/props.js';
@@ -42,6 +44,8 @@ export class Game {
     this.titleScene = new TitleScene(document.getElementById('title-canvas'));
     this.input = new Input(canvas);
     this.fx = new Effects();
+    this.sound = new Sound();
+    this.feedback = new Feedback(this.sound);
     this.net = new NetClient(this);
     this.mode = 'title';
     this.time = 0;
@@ -153,30 +157,16 @@ export class Game {
 
   persist() { writeSave(this.save); }
 
-  // ── GİRİŞ BAĞLANTILARI (MOBA) ─────────────────────────────
+  // ── GİRİŞ BAĞLANTILARI ────────────────────────────────────
   bindInputs() {
-    this.input.on('rightclick', () => {
-      if (this.mode === 'title' || this.anyModalOpen()) return;
-      const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
-      if (this.mode === 'hub') {
-        const npc = this.pickNpc(w.x, w.z);
-        if (npc && dist(this.player.x, this.player.z, npc.x, npc.z) < 3.6) {
-          this.interactNpc(npc);
-          return;
-        }
-        this.pendingNpc = npc || null;
-      }
-      this.commandAt(w.x, w.z);
-    });
-
-    this.input.on('leftclick', () => {
-      if (this.mode !== 'hub' || this.anyModalOpen()) return;
-      const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
-      const npc = this.pickNpc(w.x, w.z);
-      if (npc) {
-        if (dist(this.player.x, this.player.z, npc.x, npc.z) < 3.6) this.interactNpc(npc);
-        else { this.pendingNpc = npc; this.player.command(this, npc.x, npc.z + 1.4); }
-      }
+    this.input.on('rightclick', () => { if (!this.talkAtCursor()) this.tryInteract(); });
+    this.input.on('leftclick', () => { if (!this.talkAtCursor()) this.swingPressed = true; });
+    // Düğmeler odağı tutarsa Boşluk saldırmak yerine onlara basar.
+    document.addEventListener('click', (e) => {
+      const button = e.target.closest?.('button');
+      if (!button) return;
+      this.sound.play('click');
+      if (button.closest('#hud')) button.blur();
     });
 
     this.input.on('wheel', (e) => this.camera.wheel(e.deltaY));
@@ -205,12 +195,11 @@ export class Game {
       if (this.anyModalOpen()) return;
 
       const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
-      if (['q', 'w', 'e', 'r'].includes(key)) {
-        this.castSkill(key.toUpperCase(), w.x, w.z);
-      } else if (key === '1') this.player.usePotion(this, 'hp');
-      else if (key === '2') this.player.usePotion(this, 'mp');
-      else if (key === 's') this.stopPlayer();
-      else if (key === ' ') this.camera.snap(this.player, this.level);
+      const slot = SLOTS['1234'.indexOf(key)];
+      if (slot) this.castSkill(slot, w.x, w.z);
+      else if (key === 'q') this.player.usePotion(this, 'hp');
+      else if (key === 'e') this.player.usePotion(this, 'mp');
+      else if (key === ' ') this.swingPressed = true;
       else if (key === 'y') {
         this.camera.locked = !this.camera.locked;
         this.hud.toast(this.camera.locked ? 'Kamera kilitlendi' : 'Serbest kamera');
@@ -218,18 +207,36 @@ export class Game {
     });
   }
 
-  commandAt(x, z) {
-    if (this.net.battle) this.net.command('move', { x, z, target: this.pickUnit(x, z, 'enemy')?.id });
-    else this.player.command(this, x, z);
+  /** İmleç sığınakta bir NPC'nin üstündeyse onunla konuşur. */
+  talkAtCursor() {
+    if (this.mode === 'title' || this.anyModalOpen()) return true;
+    if (this.mode !== 'hub') return false;
+    const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy), npc = this.pickNpc(w.x, w.z);
+    if (!npc) return false;
+    if (dist(this.player.x, this.player.z, npc.x, npc.z) < 3.6) this.interactNpc(npc);
+    else this.hud.toast(`${npc.name} ile konuşmak için yaklaş`);
+    return true;
   }
 
-  stopPlayer() {
-    if (this.net.battle) this.net.command('stop');
-    this.player.moveTarget = null;
-    this.player.attackTarget = null;
+  /** Tuşları ve imleci oyuncunun yürüyüşüne ve savuruşuna çevirir. */
+  readControls() {
+    const p = this.player, { mouse, keys } = this.input, pressed = this.swingPressed;
+    this.swingPressed = false;
+    let state = { dx: 0, dz: 0, attack: false, aim: null };
+    if (p.alive && !this.anyModalOpen()) {
+      const w = this.renderer.toWorld(mouse.sx, mouse.sy), keyboard = keys.has(' ');
+      state = {
+        ...this.input.direction(),
+        attack: this.mode === 'floor' && (mouse.left || keyboard || !!pressed),
+        aim: keyboard ? null : Math.atan2(w.z - (p.z - .5), w.x - p.x),
+      };
+    }
+    if (this.net.battle) this.net.control(state);
+    else p.control(state, this.time);
   }
 
   castSkill(slot, x, z) {
+    this.readControls(); // aynı anda basılan yön, taklanın yönünü belirler
     if (this.net.battle) return this.net.command('cast', { slot, x, z });
     if (this.player.tryCast(this, slot, x, z)) this.net.broadcastFx(this.player.x, this.player.z, 2.2, this.player.color);
   }
@@ -244,7 +251,8 @@ export class Game {
     this.timers.length = 0;
     this.fx.clear();
     this.boss = null;
-    this.pendingNpc = null;
+    this.hitStop = 0;
+    this.swingPressed = false;
     if (this.player) this.player.netBuffs = null;
     this.loot = [];
     this.companions = [];
@@ -271,7 +279,7 @@ export class Game {
     this.level = Level.forFloor(floor);
     const p = this.player;
     p.x = this.level.spawn.x; p.z = this.level.spawn.z;
-    p.moveTarget = null; p.attackTarget = null; p.dash = null;
+    p.halt(); p.attackTarget = null; p.dash = null;
     p.alive = true;
     p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.6));
     this.units.push(p);
@@ -333,7 +341,7 @@ export class Game {
     this.level = Level.forHub(hubFloor, pub);
     const p = this.player;
     p.x = this.level.spawn.x; p.z = this.level.spawn.z;
-    p.moveTarget = null; p.attackTarget = null; p.dash = null;
+    p.halt(); p.attackTarget = null; p.dash = null;
     p.alive = true;
     p.hp = p.maxHp; p.mp = p.maxMp;
     this.units.push(p);
@@ -519,7 +527,6 @@ export class Game {
   }
 
   interactNpc(npc) {
-    this.player.moveTarget = null;
     if (npc.id === 'master') this.treeModal.open();
     else if (npc.id === 'neris') this.adventureModal.open('forge');
     else if (npc.id === 'fusion') this.adventureModal.open('fusion');
@@ -592,10 +599,12 @@ export class Game {
     for (let i = 0; i < alive.length; i++) {
       for (let j = i + 1; j < alive.length; j++) {
         const a = alive[i], b = alive[j];
+        const allies = a.team === 'player' && b.team === 'player';
+        if (allies && a.save && b.save) continue; // oyuncular birbirinin yolunu kesmez
         const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), m = (a.radius + b.radius) * 0.85;
         if (d > 0 && d < m) {
           const push = (m - d) * 0.35;
-          const wa = a.isBoss ? 0.1 : 0.5, wb = b.isBoss ? 0.1 : 0.5;
+          const wa = a.isBoss ? 0.1 : allies && a.save ? 0 : 0.5, wb = b.isBoss ? 0.1 : allies && b.save ? 0 : 0.5;
           a.x -= (dx / d) * push * wa; a.z -= (dz / d) * push * wa;
           b.x += (dx / d) * push * wb; b.z += (dz / d) * push * wb;
         }
@@ -612,19 +621,18 @@ export class Game {
 
   update(dt) {
     this.portalCooldown = Math.max(0, this.portalCooldown - dt);
+    this.readControls();
     this.net.update(dt);
-    if (this.net.battle) this.time += dt;
+    if (this.net.battle) {
+      this.time += dt;
+      this.fx.updateLocal(dt);
+    } else if (this.hitStop > 0) this.hitStop -= dt; // isabet anında kısa duraklama
     else {
       this.simulate(dt);
       collectLoot(this);
     }
+    this.feedback.update(this);
     this.camera.update(dt, this.player, this.input, this.renderer, this.level);
-
-    // Bekleyen NPC'ye vardıysa konuş
-    if (this.pendingNpc && dist(this.player.x, this.player.z, this.pendingNpc.x, this.pendingNpc.z) < 2.8) {
-      const n = this.pendingNpc; this.pendingNpc = null;
-      this.interactNpc(n);
-    }
 
     // Portal kontrolü
     const pt = this.level.portal;
@@ -636,7 +644,7 @@ export class Game {
 
     // Etkileşim ipucu
     const nearNpc = this.mode === 'hub' ? this.nearestNpc(3.2) : null;
-    if (nearNpc) this.hud.setPrompt(`[F] veya Tıkla — ${nearNpc.name} (${nearNpc.role})`);
+    if (nearNpc) this.hud.setPrompt(`[F] veya sağ tık — ${nearNpc.name} (${nearNpc.role})`);
     else if (this.rift && !this.save.riftClaims.includes(this.floor) && dist(this.player.x,this.player.z,this.rift.x,this.rift.z)<3) this.hud.setPrompt('[F] Yarığa meydan oku');
     else if (this.floorChest && !this.save.chest.opened && dist(this.player.x, this.player.z, this.floorChest.x, this.floorChest.z) < 3) this.hud.setPrompt('[F] Kat sandığını aç');
     else if (this.floorEvent && !this.floorEvent.used && !this.save.eventClaims.includes(this.floor) && !pt.active && dist(this.player.x, this.player.z, this.floorEvent.x, this.floorEvent.z) < 3) this.hud.setPrompt(`[F] · ${this.floorEvent.name} · ${this.floorEvent.note}`);
@@ -646,7 +654,7 @@ export class Game {
     // İmleç altındaki düşman
     const w = this.renderer.toWorld(this.input.mouse.sx, this.input.mouse.sy);
     this.hoveredUnit = this.pickUnit(w.x, w.z, 'enemy');
-    this.renderer.canvas.style.cursor = this.hoveredUnit ? 'crosshair' : (this.mode === 'hub' && this.pickNpc(w.x, w.z) ? 'pointer' : 'default');
+    this.renderer.canvas.style.cursor = this.mode === 'floor' ? 'crosshair' : (this.mode === 'hub' && this.pickNpc(w.x, w.z) ? 'pointer' : 'default');
   }
 
   render(dt) {

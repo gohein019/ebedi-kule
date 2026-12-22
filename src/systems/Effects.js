@@ -9,7 +9,6 @@ export class Effects {
     this.slashes = [];
     this.zones = [];
     this.lines = [];
-    this.marker = null;
   }
 
   clear() {
@@ -46,7 +45,8 @@ export class Effects {
     this.zones.push({ age: 0, ticked: 0, started: false, done: false, nextTick: 0, ...opts });
   }
 
-  update(dt, game) {
+  /** Yalnızca görsel olan parçacık ve yazılar. */
+  updateLocal(dt) {
     for (const p of this.particles) {
       p.life -= dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt; p.vy += p.grav * dt;
       if (p.y < 0) { p.y = 0; p.vy *= -0.3; p.vx *= 0.7; p.vz *= 0.7; }
@@ -54,13 +54,16 @@ export class Effects {
     this.particles = this.particles.filter((p) => p.life > 0);
     for (const t of this.texts) { t.life -= dt; t.y += dt * 1.4; }
     this.texts = this.texts.filter((t) => t.life > 0);
+  }
+
+  update(dt, game) {
+    this.updateLocal(dt);
     for (const r of this.rings) r.life -= dt;
     this.rings = this.rings.filter((r) => r.life > 0);
     for (const s of this.slashes) s.life -= dt;
     this.slashes = this.slashes.filter((s) => s.life > 0);
     for (const l of this.lines) l.life -= dt;
     this.lines = this.lines.filter((l) => l.life > 0);
-    if (this.marker) { this.marker.life -= dt; if (this.marker.life <= 0) this.marker = null; }
 
     for (const z of this.zones) {
       z.age += dt;
@@ -107,10 +110,6 @@ export class Effects {
       ].map(([x, z]) => R.toScreen(x, z));
       c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.closePath();
       c.fillStyle = l.color; c.globalAlpha = 0.5 + k * 0.5; c.fill(); c.globalAlpha = 1;
-    }
-    if (this.marker) {
-      const m = this.marker, k = m.life / 0.5;
-      R.groundCircle(m.x, m.z, 0.25 + (1 - k) * 0.5, null, m.color || `rgba(120,255,140,${k})`, 2);
     }
   }
 

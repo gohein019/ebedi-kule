@@ -12,6 +12,10 @@ export const BALANCE = {
     astral: { name: 'Yıldız Kutusu', cost: 720, mid: .28, top: .04, prizes: [[60,3],[100,35],[1000,35]] },
   },
   spirits: { cap: 10, step: .012, adopt: { gold: 60, essence: 5 }, feedGold: 14, feedEssence: 2 },
+  // Savuruş: tempo temel saldırı hızını, damage tek vuruşu çarpar. Üçüncü vuruş ağırdır.
+  swing: { tempo: 1.6, damage: .78, cleave: .6, arc: 2.1, heavy: 1.5, chain: .95, push: 8, heavyPush: 13, slow: .5, hold: .3 },
+  shot: { tempo: 1.15, damage: 1, assist: .2, push: 4 },
+  flinch: .17, mercy: .4,
   party: { limit: 3, hp: .34, bossHp: .48, atk: .09 },
   chest: { chance: .25, pity: 6, repeat: .28, gold: 12, perFloor: 2, essence: 4, repeatEssence: 1 },
   floorBuffs: { starts: [6, 20, 40], speed: .16, armor: .24, regen: .004, rage: .22, lowHp: .33, radius: 2.1, delay: .85, burst: .8 },

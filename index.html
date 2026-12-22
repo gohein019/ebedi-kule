@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ebedi Kule — Fantastik MOBA Kule Tırmanışı RPG</title>
-  <meta name="description" content="MOBA bakış açılı fantastik kule tırmanışı prototipi: 19 sınıflı meslek ağacı, her 5 katta boss ve sığınak, 40. seviye sonrası herkese açık çok oyunculu lobi." />
+  <title>Ebedi Kule — Piksel Kule Tırmanışı RPG</title>
+  <meta name="description" content="Tepeden bakışlı, piksel sanatlı fantastik kule tırmanışı prototipi: 19 sınıflı meslek ağacı, her 5 katta boss ve sığınak, 40. seviye sonrası herkese açık çok oyunculu lobi." />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
   <main id="title-screen" class="title-screen">
     <canvas id="title-canvas" class="title-backdrop" aria-hidden="true"></canvas>
     <section class="title-panel">
-      <div class="crest">KULE YANKILARI · 0.5</div>
+      <div class="crest">KULE YANKILARI · 0.6</div>
       <h1>EBEDİ KULE</h1>
       <p class="subtitle">
         Katlardan topladığın Hafızaları kuşan, yeteneklerine İz işle ve yoldaşlarınla kuleye tırman. Arkadaşınla başlamak için aynı parti kodunu yaz.
@@ -37,7 +37,7 @@
       </div>
 
       <div class="feature-strip">
-        <div><b>MOBA Kontrolü</b><span>Sağ tık yürü &amp; saldır · Q W E R yetenekler</span></div>
+        <div><b>Kontroller</b><span>WASD yürü · Sol tık saldır · 1-4 yetenek</span></div>
         <div><b>19 Meslek</b><span>Sv.10 temel · Sv.25 ihtisas · Sv.40 ustalık · Sv.99 eşik</span></div>
         <div><b>Miniboss ve ana boss</b><span>Her beş katın ardından sığınak</span></div>
       </div>
@@ -72,6 +72,7 @@
       <div class="hud-settings-head"><b>Arayüz</b><button id="hud-settings-close" aria-label="Ayarları kapat">×</button></div>
       <div id="hud-panel-options"></div>
       <label>Ölçek <output id="hud-scale-value"></output><input id="hud-scale" type="range" min="60" max="110" step="5"></label>
+      <label>Ses <output id="sound-value"></output><input id="sound-volume" type="range" min="0" max="100" step="5"></label>
       <button id="hud-toggle-all">Tümünü gizle [H]</button>
     </section>
     <div id="adventure-event" class="adventure-event hidden"></div>
@@ -114,10 +115,10 @@
     <!-- Sağ Alt Mini Harita -->
     <div class="minimap-wrap">
       <canvas id="minimap" width="168" height="138"></canvas>
-      <div class="mm-help">Sağ tık: yürü / saldır</div>
+      <div class="mm-help">WASD yürü · Sol tık saldır</div>
     </div>
 
-    <!-- Alt MOBA Yetenek Çubuğu -->
+    <!-- Alt Yetenek Çubuğu -->
     <footer class="action-bar">
       <div class="hero-card">
         <div id="portrait-ico" class="portrait">🗡️</div>
@@ -137,11 +138,11 @@
           <div id="skill-slots" class="skill-slots"></div>
           <div class="divider"></div>
           <div class="potion-slots">
-            <button id="pot-hp" class="skill-slot potion" title="Can İksiri [1]">
-              <span id="pot-hp-ico" class="s-ico"></span><span class="s-key">1</span><span id="pot-hp-cnt" class="s-cnt">3</span>
+            <button id="pot-hp" class="skill-slot potion" title="Can İksiri [Q]">
+              <span id="pot-hp-ico" class="s-ico"></span><span class="s-key">Q</span><span id="pot-hp-cnt" class="s-cnt">3</span>
             </button>
-            <button id="pot-mp" class="skill-slot potion" title="Mana İksiri [2]">
-              <span id="pot-mp-ico" class="s-ico"></span><span class="s-key">2</span><span id="pot-mp-cnt" class="s-cnt">2</span>
+            <button id="pot-mp" class="skill-slot potion" title="Mana İksiri [E]">
+              <span id="pot-mp-ico" class="s-ico"></span><span class="s-key">E</span><span id="pot-mp-cnt" class="s-cnt">2</span>
             </button>
           </div>
         </div>

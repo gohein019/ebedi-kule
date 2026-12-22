@@ -33,7 +33,7 @@ const actorView = (p) => ({
   ...unitView(p), ...(p.inRift && { inRift:true }), ...(p.combo && { comboStage: p.combo.stage+1, comboSlot:p.combo.slot }),
   titleId:p.save.title || undefined, spirit: p.save.activeSpirit || undefined, name: p.save.name, level: p.save.level, classId: p.save.classId,
   mp: p.mp, maxMp: p.maxMp, cds: p.cds, casting: p.casting,
-  moveSpeed: p.speed(p._worldTime), attackReach: p.attackRange(), rooted: p.rooted(p._worldTime),
+  moveSpeed: p.speed(p._worldTime), rooted: p.rooted(p._worldTime),
   dashActive: !!p.dash, shield: p.shield,
 });
 
@@ -140,7 +140,7 @@ export class BattleRoom {
     if (!record) return;
     record.send = null;
     record.expires = Date.now() + HANG_TIME;
-    record.player.moveTarget = null;
+    record.player.halt();
     record.player.attackTarget = null;
     this.game.units = this.game.units.filter(u => u !== record.player && u.owner !== record.player);
     this.game.projectiles = this.game.projectiles.filter(p => p.src !== record.player && p.src?.owner !== record.player);
@@ -218,7 +218,13 @@ export class BattleRoom {
       if (updateLoadout(p.save, message.operation, message.value)) { p.refreshStats(); record.dirty = true; }
       return;
     }
-    if (message.action === 'stop') { record.ack = message.serial; p.moveTarget = null; p.attackTarget = null; return; }
+    if (message.action === 'control') {
+      const { dx, dz, aim } = message;
+      if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+      if (Number.isFinite(message.serial)) record.ack = message.serial;
+      p.control({ dx, dz, attack: message.attack === true, aim }, game.time);
+      return;
+    }
     if (message.action === 'potion') { p.usePotion(this.playerGame(record), message.kind); return; }
     if (message.action === 'portal') {
       const portal = game.level.portal;
@@ -237,12 +243,6 @@ export class BattleRoom {
     if (!Number.isFinite(message.x) || !Number.isFinite(message.z)) return;
     const x = Math.min(game.level.W - .5, Math.max(.5, message.x));
     const z = Math.min(game.level.H - .5, Math.max(.5, message.z));
-    if (message.action === 'move') {
-      record.ack = message.serial;
-      const target = game.units.find(u => u.id === message.target && u.alive && u.team === 'enemy' && canFightInRift(p,u));
-      if (target) { p.attackTarget = target; p.moveTarget = null; }
-      else { p.moveTarget = { x, z }; p.attackTarget = null; }
-    }
     if (message.action === 'cast' && SLOTS.includes(message.slot)) {
       if (p.tryCast(this.playerGame(record), message.slot, x, z)) {
         record.send({ t: 'castAccepted', room: this.room, slot: message.slot });

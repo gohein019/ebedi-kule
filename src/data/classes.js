@@ -220,6 +220,8 @@ const variants = {
   starweaver: { Q:'fireball', W:'rift_field', E:'tumble', R:'firestorm' },
 };
 export const CLASS_SKILL_SLOTS = ['Q','W','E','R'];
+/** Yuvaların klavyedeki tuşları. */
+export const SLOT_KEYS = { Q: '1', W: '2', E: '3', R: '4' };
 
 export function classSkillOptions(classId, slot) {
   const standard = CLASSES[classId]?.skills?.[slot];

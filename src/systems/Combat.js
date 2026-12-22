@@ -16,6 +16,7 @@ export const Combat = {
     if (!tgt || !tgt.alive) return 0;
     if (!canFightInRift(src, tgt)) return 0;
     if (tgt.invulnerable) return 0;
+    if (tgt.save && tgt.dash && !tgt.dash.dmg) return 0; // takla sırasında vurulmaz
     const now = game.time;
     if (tgt.mod('invuln')) {
       game.fx.float(tgt.x, tgt.z, 'Bağışık', '#fff6b0', 13);
@@ -39,6 +40,12 @@ export const Combat = {
       amount = Math.min(amount * 0.45, left, Math.max(0, tgt.hp - 1));
       if (amount <= 0) return 0;
       tgt.allyDamage = (tgt.allyDamage || 0) + amount;
+    }
+
+    // Art arda gelen küçük isabetler oyuncuyu eritmesin; daha ağır bir darbe yine işler.
+    if (tgt.save && src && src.team !== tgt.team && !opts.secondary) {
+      if (now < tgt.hurtUntil && amount <= tgt.hurtBy * 1.4) return 0;
+      tgt.hurtUntil = now + BALANCE.mercy; tgt.hurtBy = amount;
     }
 
     if (tgt.shield > 0) {
@@ -88,6 +95,16 @@ export const Combat = {
     }
     if (src?.save && tgt.team === 'enemy' && !opts.secondary) this.memoryHit(game, src, tgt);
     return amount;
+  },
+
+  /** Hedefi verilen yöne iter ve kısa süre sendeletir. Bosslar yerinden oynamaz. */
+  push(game, tgt, angle, force) {
+    if (!tgt?.alive || tgt.isBoss) return;
+    const weight = (tgt.rank === 'elite' ? .4 : tgt.rank === 'veteran' ? .7 : 1) * (tgt.def_?.tactic === 'guard' ? .55 : 1) / Math.max(1, tgt.scale || 1);
+    tgt.pushX = Math.cos(angle) * force * weight; tgt.pushZ = Math.sin(angle) * force * weight;
+    if (tgt.save) return;
+    tgt.flinchUntil = game.time + BALANCE.flinch;
+    if (tgt.rank !== 'elite') tgt.windup = 0;
   },
 
   memoryHit(game, source, target) {

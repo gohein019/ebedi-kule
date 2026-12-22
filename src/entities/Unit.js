@@ -79,6 +79,7 @@ export class Unit extends Entity {
       if (this.ttl <= 0) { this.alive = false; game.fx.burst(this.x, this.z, this.color, 10); return; }
     }
     if (this.stunned(now)) { this.moving = false; this.windup = 0; return; }
+    if (now < this.flinchUntil) { this.moving = false; return; }
     if (this.team === 'enemy' && this.aggro && !this.isBoss && this.tacticUntil <= now) {
       if (this.def_.tactic === 'heal') this.healNearby(game);
       else if (this.rank === 'elite') this.eliteAttack(game);
@@ -116,7 +117,7 @@ export class Unit extends Entity {
       this.moving = false;
       this.face(tgt.x, tgt.z);
       if (this.attackCd <= 0) {
-        this.windup = this.projectile ? 0.35 : 0.3;
+        this.windup = this.projectile ? 0.4 : 0.38;
         this.attackAnim = 1;
         if (this.isBoss) game.fx.line(this.x, this.z, this.facing, this.range + .6, 1.4, this.windup);
         this.attackCd = 1 / this.rate;
@@ -179,7 +180,7 @@ export class Unit extends Entity {
       }));
     } else {
       if (dist(this.x, this.z, tgt.x, tgt.z) <= this.range + tgt.radius + 0.6) {
-        Combat.damage(game, this, tgt, this.atk);
+        if (Combat.damage(game, this, tgt, this.atk) && tgt.save) Combat.push(game, tgt, this.facing, this.isBoss ? 9 : 4);
         game.fx.burst(tgt.x, tgt.z, 0xff5050, 5, { speed: 2.5, life: 0.35, size: 3 });
       }
     }

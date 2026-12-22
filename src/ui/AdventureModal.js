@@ -4,7 +4,7 @@ import { SPIRITS } from '../data/economy.js';
 import { STAT_LABELS, masteryThreshold } from '../systems/Mastery.js';
 import { BALANCE } from '../data/balance.js';
 import { SLOT_EFFECTS, ATTRIBUTES, COMPANIONS, GLYPHS, MEMORIES, TIERS, TIER_COLORS } from '../data/adventure.js';
-import { activeClassSkill, classSkillOptions, CLASS_SKILL_SLOTS } from '../data/classes.js';
+import { activeClassSkill, classSkillOptions, CLASS_SKILL_SLOTS, SLOT_KEYS } from '../data/classes.js';
 import {
   attributeCost, attributeMastery, attributeRank, attributeSlots, attributeSynergies, buyStone, canFuseMemory, effectiveSkill,
   etchAttribute, fuseMemories, GEAR_SLOTS, glyphAvailable, MAX_SKILL_RANK, recruit, refineAttribute, removeAttribute,
@@ -40,7 +40,6 @@ export class AdventureModal {
     this.game.shopModal.close();
     this.game.treeModal.close();
     this.el.classList.remove('hidden');
-    this.game.stopPlayer();
     this.render();
   }
 
@@ -143,11 +142,11 @@ export class AdventureModal {
           }).join('');
         const rankLabel = skill.rank === MAX_SKILL_RANK ? 'Azami kademe' : s.level < level ? `Gerekli Sv.${level}` : `Geliştir · ${cost} öz`;
         return block(`${skill.icon} ${skill.name} · Kademe ${skill.rank}/${MAX_SKILL_RANK}`, `${skill.desc}<br>${skill.mana} mana · ${skill.cd.toFixed(1)} sn`,
-          action(active === id ? `✓ ${slot} yuvasında` : `${slot} yuvasına tak`, 'selectSkill', `${slot}:${id}`, active === id)
+          action(active === id ? `✓ ${SLOT_KEYS[slot]}. yuvada` : `${SLOT_KEYS[slot]}. yuvaya tak`, 'selectSkill', `${slot}:${id}`, active === id)
           + action(rankLabel, 'upgrade', id, skill.rank === MAX_SKILL_RANK || s.level < level || s.essence < cost)
           + `<details class="skill-glyphs" data-glyph="${slot}:${id}"><summary>Yetenek izleri${skill.glyph ? ' · ' + GLYPHS[skill.glyph].name : ''}</summary><div class="adventure-buttons">${glyphs}</div></details>`);
       }).join('');
-      return `<section class="skill-group"><div class="skill-group-head"><b>${slot}</b>${action('Yuvayı Boşalt', 'selectSkill', `${slot}:none`, !active)}</div>${entries}</section>`;
+      return `<section class="skill-group"><div class="skill-group-head"><b>${SLOT_KEYS[slot]}</b>${action('Yuvayı Boşalt', 'selectSkill', `${slot}:none`, !active)}</div>${entries}</section>`;
     }).join('');
     return '<p>Her tuşa en fazla bir yetenek takılır. Yuvayı değiştirince mevcut bekleme süresi devam eder.</p>' + slots;
   }

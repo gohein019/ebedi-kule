@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-//  MOBA HUD: alt yetenek barı (QWER + iksirler + can/mana/XP),
+//  HUD: alt yetenek barı (1-4 + iksirler + can/mana/XP),
 //  üst kat ve mod göstergesi, boss barı, mini harita, sohbet,
 //  meslek terfi uyarısı ve prototip test konsolu.
 // ─────────────────────────────────────────────────────────────
@@ -8,7 +8,7 @@ import { COMPANIONS } from '../data/adventure.js';
 import { HudLayout } from './HudLayout.js';
 import { masteryThreshold } from '../systems/Mastery.js';
 import { effectiveSkill } from '../systems/Adventure.js';
-import { availableAdvancements } from '../data/classes.js';
+import { availableAdvancements, SLOT_KEYS } from '../data/classes.js';
 import { xpToNext } from '../systems/Progression.js';
 import { floorTitle, isMainBossFloor, hubIsPublic, SINGLEPLAYER_CAP } from '../data/floors.js';
 import { hex } from '../core/math.js';
@@ -39,6 +39,12 @@ export class HUD {
   show(v) { this.root.classList.toggle('hidden', !v); }
 
   bindStatic() {
+    const volume = document.getElementById('sound-volume'), sound = this.game.sound;
+    const showVolume = () => { document.getElementById('sound-value').textContent = sound.volume ? `%${Math.round(sound.volume * 100)}` : 'Kapalı'; };
+    volume.value = Math.round(sound.volume * 100);
+    volume.oninput = () => { sound.setVolume(volume.value / 100); showVolume(); };
+    volume.onchange = () => sound.play('coin');
+    showVolume();
     document.getElementById('btn-adventure').onclick = () => this.game.adventureModal.open();
     document.getElementById('btn-open-tree').onclick = () => this.game.treeModal.toggle();
     document.getElementById('btn-cam-lock').onclick = () => {
@@ -100,11 +106,11 @@ export class HUD {
       btn.className = 'skill-slot' + (sk ? '' : ' locked');
       btn.innerHTML = sk
         ? `<span class="s-ico">${iconHtml(sk.icon)}</span>
-           <span class="s-key">${slot}</span>
+           <span class="s-key">${SLOT_KEYS[slot]}</span>
            <span class="s-mana">${sk.mana}</span>
            <span class="s-cd"></span>
            <div class="s-tip"><b>${sk.name}</b><small>${Number(sk.cd.toFixed(1))} sn · ${sk.mana} Mana</small><p>${sk.desc}</p></div>`
-        : `<span class="s-ico">${iconHtml('🔒')}</span><span class="s-key">${slot}</span>
+        : `<span class="s-ico">${iconHtml('🔒')}</span><span class="s-key">${SLOT_KEYS[slot]}</span>
            <div class="s-tip"><b>Boş Yuva</b><p>I → Yetenekler bölümünden bir yetenek tak.</p></div>`;
       if (sk) {
         btn.onclick = () => {
@@ -122,6 +128,7 @@ export class HUD {
   }
 
   flashSlot(slot) {
+    this.game.sound.play('cast');
     const el = this.slotEls[slot]?.btn;
     if (!el) return;
     el.classList.remove('cast');

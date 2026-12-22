@@ -15,6 +15,7 @@ const HANDLERS = {
     for (const u of Combat.unitsInCone(game, c.x, c.z, s.range, ang, spread, c.team)) {
       Combat.damage(game, c, u, c.atk * s.dmg, { echo: s.echo });
       Combat.applyEffects(game, c, u, s.effects);
+      Combat.push(game, u, ang, 10);
     }
     game.fx.slash(c.x, c.z, ang, spread, s.range, s.color, 0.3);
     return true;
@@ -54,6 +55,7 @@ const HANDLERS = {
           for (const u of hits) {
             Combat.damage(game, c, u, c.atk * s.dmg, { silent: s.duration && s.dmg < 1 && hits.length > 3, echo: s.echo });
             Combat.applyEffects(game, c, u, s.effects);
+            if (!s.duration && s.dmg) Combat.push(game, u, angleTo(zn.x, zn.z, u.x, u.z), 8);
           }
           if (s.heal) Combat.heal(game, c, c.maxHp * s.heal, !!s.duration);
           if (!s.duration || s.follow) game.fx.ring(zn.x, zn.z, zn.r, s.color, s.duration ? 0.25 : 0.45);
@@ -69,6 +71,7 @@ const HANDLERS = {
   dash(game, c, s, tx, tz) {
     let ang = angleTo(c.x, c.z, tx, tz);
     if (s.dir === 'backward') ang += Math.PI;
+    else if (!s.dmg && c.steer && (c.steer.x || c.steer.z)) ang = Math.atan2(c.steer.z, c.steer.x); // kaçış, yürünen yöne
     c.facing = ang;
     c.dash = { ang, remaining: s.distance, speed: s.speed, dmg: s.dmg ? c.atk * s.dmg : 0, radius: s.radius || 1, effects: s.effects, echo: s.echo, color: s.color, hit: new Set() };
     game.fx.burst(c.x, c.z, s.color, 10, { speed: 3, life: 0.4 });
@@ -84,7 +87,6 @@ const HANDLERS = {
     game.level.resolve(c);
     game.fx.burst(c.x, c.z, s.color, 16, { speed: 4, life: 0.5 });
     game.fx.ring(c.x, c.z, 1.5, s.color, 0.3);
-    c.moveTarget = null;
     return true;
   },
 
@@ -144,9 +146,10 @@ export const SkillSystem = {
         d.hit.add(u);
         Combat.damage(game, c, u, d.dmg, { echo: d.echo });
         Combat.applyEffects(game, c, u, d.effects);
+        Combat.push(game, u, d.ang, 9);
       }
     }
     game.fx.particles.push({ x: c.x, z: c.z, y: 0.8, vx: 0, vz: 0, vy: 0.5, life: 0.35, max: 0.35, color: d.color, size: 6, grav: 0 });
-    if (d.remaining <= 0.01) { c.dash = null; c.moveTarget = null; }
+    if (d.remaining <= 0.01) c.dash = null;
   },
 };

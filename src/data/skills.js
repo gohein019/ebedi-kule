@@ -111,7 +111,7 @@ export const SKILLS = {
   tumble: {
     name: 'Takla', icon: '🤸', cd: 6, mana: 8, type: 'dash',
     distance: 6, speed: 26, dmg: 0, dir: 'cursor', color: 0xa8ffcf,
-    desc: 'İmleç yönüne hızla takla atar.',
+    desc: 'Yürüdüğün yöne, dururken imlece doğru takla atar. Takla sırasında hasar almazsın.',
   },
   eagle_eye: {
     name: 'Kartal Gözü', icon: '🦅', cd: 22, mana: 25, type: 'buff',

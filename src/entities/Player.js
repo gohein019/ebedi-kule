@@ -1,4 +1,5 @@
-// Oyuncu karakteri: MOBA kontrolü (sağ tık yürü/saldır), QWER yetenekler.
+// Oyuncu karakteri: WASD yürüyüş, imlece doğru savuruş, dört yetenek yuvası.
+// Yuvalar kayıtta Q/W/E/R adıyla durur, ekranda ve klavyede 1-4'tür.
 import { canFightInRift } from '../world/Rift.js';
 import { BALANCE } from '../data/balance.js';
 import { Entity } from './Entity.js';
@@ -13,6 +14,7 @@ import { Combat } from '../systems/Combat.js';
 import { angleTo, dist } from '../core/math.js';
 
 export const SLOTS = ['Q', 'W', 'E', 'R'];
+const STILL = { x: 0, z: 0 };
 
 export class Player extends Entity {
   constructor(save) {
@@ -20,8 +22,10 @@ export class Player extends Entity {
     this.save = save;
     this.name = save.name;
     this.cds = { Q: 0, W: 0, E: 0, R: 0 };
-    this.moveTarget = null;
-    this.attackTarget = null;
+    this.halt();
+    this.attackTarget = null; // son vurulan düşman, yoldaşlar buna yönelir
+    this.swingStage = 0; this.swingAt = -9; this.holdUntil = 0;
+    this.hurtUntil = 0; this.hurtBy = 0;
     this.dash = null;
     this.casting = 0;
     this.mp = 0;
@@ -50,18 +54,20 @@ export class Player extends Entity {
 
   attackRange() { return this.basic.range + this.mod('rangeAdd'); }
 
-  /** Sağ tık: zemin → yürü, düşman → saldır. */
-  command(game, wx, wz) {
-    const enemy = game.pickUnit(wx, wz, 'enemy');
-    if (enemy) {
-      this.attackTarget = enemy; this.moveTarget = null;
-      game.fx.marker = { x: enemy.x, z: enemy.z, life: 0.5, color: 'rgba(255,80,80,0.9)' };
-    } else {
-      this.attackTarget = null;
-      this.moveTarget = { x: wx, z: wz };
-      game.fx.marker = { x: wx, z: wz, life: 0.5 };
+  /** Yürüme yönü (dx, dz) ve saldırı tuşu. aim yoksa bakılan yöne savurur. */
+  control({ dx = 0, dz = 0, attack = false, aim = null }, now) {
+    const len = Math.hypot(dx, dz);
+    this.steer = len > .01 ? { x: dx / Math.max(1, len), z: dz / Math.max(1, len) } : STILL;
+    if (attack) {
+      this.aim = Number.isFinite(aim) ? aim : null;
+      if (!this.attacking) this.swingUntil = now + .24; // erken basılan tık kaybolmaz
     }
+    this.attacking = !!attack;
   }
+
+  halt() { this.steer = STILL; this.attacking = false; this.swingUntil = 0; this.aim = null; }
+
+  speed(now) { return super.speed(now) * (now < this.holdUntil ? BALANCE.swing.slow : 1); }
 
   tryCast(game, slot, wx, wz) {
     const id = this.skillIn(slot);
@@ -111,47 +117,62 @@ export class Player extends Entity {
     if (this.dash) { SkillSystem.updateDash(game, this, dt); return; }
     if (this.stunned(now)) { this.moving = false; return; }
 
-    // hedef ölü ise bırak
-    if (this.attackTarget && (!this.attackTarget.alive || !canFightInRift(this,this.attackTarget))) this.attackTarget = null;
+    if (this.attackTarget && (!this.attackTarget.alive || !canFightInRift(this, this.attackTarget))) this.attackTarget = null;
+    if ((this.attacking || now < this.swingUntil) && this.attackCd <= 0 && game.mode === 'floor') this.basicAttack(game);
 
-    // boştayken menzildeki düşmanı otomatik hedefle (MOBA auto-acquire)
-    if (!this.attackTarget && !this.moveTarget && game.mode === 'floor') {
-      const near = game.nearestEnemy(this.x, this.z, this.attackRange() + 1.5, this);
-      if (near) this.attackTarget = near;
-    }
-
-    if (this.attackTarget) {
-      const t = this.attackTarget;
-      const reach = this.attackRange() + t.radius;
-      const d = dist(this.x, this.z, t.x, t.z);
-      if (d > reach) {
-        this.moveToward(t.x, t.z, dt, now, reach * 0.95);
-      } else {
-        this.moving = false;
-        this.face(t.x, t.z);
-        if (this.attackCd <= 0) this.basicAttack(game, t);
-      }
-    } else if (this.moveTarget) {
-      if (this.moveToward(this.moveTarget.x, this.moveTarget.z, dt, now, 0.15)) this.moveTarget = null;
-    } else {
-      this.moving = false;
-    }
+    const { x, z } = this.steer;
+    this.moving = !!(x || z) && !this.rooted(now);
+    if (!this.moving) return;
+    const speed = this.speed(now);
+    this.x += x * speed * dt; this.z += z * speed * dt;
+    this.walkPhase += dt * speed * 2.2;
+    if (now >= this.holdUntil) this.facing = Math.atan2(z, x);
   }
 
-  basicAttack(game, t) {
-    const rate = this.basic.rate * this.mod('rateMult');
-    this.attackCd = 1 / rate;
+  basicAttack(game) {
+    const now = game.time, melee = !this.basic.projectile, rules = melee ? BALANCE.swing : BALANCE.shot;
+    this.swingUntil = 0;
+    this.attackCd = 1 / (this.basic.rate * rules.tempo * this.mod('rateMult'));
     this.attackAnim = 1;
-    if (this.basic.projectile) {
+    this.holdUntil = now + Math.min(BALANCE.swing.hold, this.attackCd);
+    const angle = this.aimAngle(game, melee);
+    this.facing = angle;
+    if (!melee) {
       game.projectiles.push(new Projectile({
-        x: this.x, z: this.z, y: 1.1, angle: angleTo(this.x, this.z, t.x, t.z), speed: 22,
-        range: this.attackRange() + 4, team: 'player', src: this, dmg: this.atk,
-        color: ATTRIBUTES[this.weaponMemory?.attributes[0]]?.color || this.basic.projColor || 0xffffff, homing: t, radius: 0.3, size: 0.75,
+        x: this.x, z: this.z, y: 1.1, angle, speed: 22, range: this.attackRange() + 2, team: 'player', src: this,
+        dmg: this.atk * rules.damage, radius: 0.35, size: 0.75,
+        color: ATTRIBUTES[this.weaponMemory?.attributes[0]]?.color || this.basic.projColor || 0xffffff,
       }));
-    } else {
-      Combat.damage(game, this, t, this.atk);
-      game.fx.slash(this.x, this.z, this.facing, 1.4, this.basic.range + 0.4, 0xffffff, 0.15);
-      game.fx.burst(t.x, t.z, 0xffe0b0, 5, { speed: 3, life: 0.25, size: 3 });
+      return;
     }
+    // Üç vuruşluk ritim: ara vermeden süren üçüncü savuruş geniş, ağır ve itici.
+    this.swingStage = now - this.swingAt < rules.chain ? (this.swingStage + 1) % 3 : 0;
+    this.swingAt = now;
+    const heavy = this.swingStage === 2, range = this.attackRange() + (heavy ? .7 : .35), arc = rules.arc + (heavy ? .5 : 0);
+    const hits = Combat.unitsInCone(game, this.x, this.z, range, angle, arc, this.team)
+      .filter(u => canFightInRift(this, u)).sort((a, b) => dist(this.x, this.z, a.x, a.z) - dist(this.x, this.z, b.x, b.z));
+    hits.forEach((u, i) => {
+      Combat.damage(game, this, u, this.atk * rules.damage * (heavy ? rules.heavy : 1) * (i ? rules.cleave : 1), { secondary: i > 0 });
+      Combat.push(game, u, angleTo(this.x, this.z, u.x, u.z), heavy ? rules.heavyPush : rules.push);
+      game.fx.burst(u.x, u.z, heavy ? 0xffd45a : 0xfff0c8, heavy ? 9 : 5, { speed: 4, life: 0.25, size: 3 });
+    });
+    if (hits.length) {
+      this.attackTarget = hits[0].alive ? hits[0] : null;
+      game.hitStop = heavy ? .075 : .04;
+      if (heavy) game.renderer.addShake(.12);
+    }
+    game.fx.slash(this.x, this.z, angle, arc, range, heavy ? 0xffe08a : 0xffffff, heavy ? .24 : .17);
+  }
+
+  /** İmleç yönü. Klavyeyle saldırırken bakılan taraftaki en yakın düşmana döner. */
+  aimAngle(game, melee) {
+    const base = this.aim ?? this.facing, limit = this.aim !== null ? (melee ? 0 : BALANCE.shot.assist) : 1.1;
+    let best = base, near = this.attackRange() + 1.5;
+    if (limit) for (const u of game.units) {
+      if (!u.alive || u.team === this.team || u.targetable === false || !canFightInRift(this, u)) continue;
+      const d = dist(this.x, this.z, u.x, u.z), a = angleTo(this.x, this.z, u.x, u.z);
+      if (d < near && Math.cos(a - base) >= Math.cos(limit)) { near = d; best = a; }
+    }
+    return best;
   }
 }

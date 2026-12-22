@@ -41,6 +41,7 @@ export class NetClient {
     this.pingIn = 0;
     this.moveSerial = 0;
     this.prediction = null;
+    this.sent = null;
     this.authority = null;
     window.addEventListener('pagehide', () => this.flushSave());
     try { this.resumeKey = sessionStorage.getItem('kule_room_session'); } catch { /* oturum depolaması yok */ }
@@ -57,7 +58,7 @@ export class NetClient {
     this.serverSeq = -1;
     this.definitions.clear();
     this.units.clear();
-    this.prediction = this.authority = null;
+    this.prediction = this.sent = this.authority = null;
     this.peers.clear();
     this.setupBots(room);
     if (!this.ws || this.ws.readyState > 1) this.connect();
@@ -88,7 +89,7 @@ export class NetClient {
       ws.onmessage = (ev) => {
         try { this.onMessage(JSON.parse(ev.data)); } catch { /* yok say */ }
       };
-      ws.onclose = () => { this.connected = false; this.battleReady = false; this.reconnect = 1.2; this.ping = null; this.prediction = this.authority = null; };
+      ws.onclose = () => { this.connected = false; this.battleReady = false; this.reconnect = 1.2; this.ping = null; this.prediction = this.sent = this.authority = null; };
       ws.onerror = () => { this.connected = false; };
     } catch { this.connected = false; }
   }
@@ -100,12 +101,19 @@ export class NetClient {
   }
 
   command(action, data = {}) {
-    if (!this.battleReady) return;
-    if (action === 'move' || action === 'stop') {
-      data.serial = ++this.moveSerial;
-      this.prediction = action === 'move' ? data : null;
-    }
-    this.send({ t: 'battleCommand', room: this.room, action, ...data });
+    if (this.battleReady) this.send({ t: 'battleCommand', room: this.room, action, ...data });
+  }
+
+  /** Basılı tuşların durumunu yollar: değişince hemen, sabitken aralıklı. */
+  control({ dx, dz, attack, aim }) {
+    if (!this.battleReady) { this.sent = null; return; }
+    const last = this.sent, now = performance.now();
+    const turned = !last || last.dx !== dx || last.dz !== dz;
+    const aimed = attack && last && now - last.at > 80 && Math.abs((aim ?? 9) - (last.aim ?? 9)) > .06;
+    if (!turned && last.attack === attack && !aimed && now - last.at < 300) return;
+    if (turned) this.prediction = { dx, dz, serial: ++this.moveSerial };
+    this.sent = { dx, dz, attack, aim, at: now };
+    this.command('control', { dx, dz, attack, aim, serial: this.moveSerial });
   }
 
   applyBattleState(message) {
@@ -140,8 +148,8 @@ export class NetClient {
     p.netCombo = actor.comboSlot ? { slot:actor.comboSlot, stage:actor.comboStage } : null;
     g.rift = message.rift || null;
     const error = Math.hypot(x - p.x, z - p.z);
-    if (!this.authority || error > 2.25 || actor.dashActive) { p.x = x; p.z = z; }
-    this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, reach: actor.attackReach ?? p.basic.range, ack: actor.ack };
+    if (!this.authority || error > 3 || actor.dashActive) { p.x = x; p.z = z; }
+    this.authority = { x, z, stunned: stunned || actor.rooted, dash: actor.dashActive, speed: actor.moveSpeed ?? p.spd, ack: actor.ack };
     const next = new Map();
     for (const state of message.units) {
       const previous = this.units.get(state.id);
@@ -179,32 +187,22 @@ export class NetClient {
     this.game.persist();
   }
 
+  /** Tuşa basınca sunucuyu beklemeden yürür, sonra sunucunun konumuna yaklaşır. */
   predictMove(dt) {
     const a = this.authority, p = this.game.player;
     if (!a || !p.alive || !this.battleReady) return;
     const input = this.prediction;
-    let x = a.x, z = a.z;
-    if (input && !a.stunned && !a.dash && !this.game.anyModalOpen()) {
-      const target = this.units.get(input.target);
-      if (!input.target || target?.alive) {
-        const goal = target || input;
-        const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz);
-        const stop = target ? a.reach + target.radius : 0.15;
-        if (d > stop && Math.hypot(p.x - a.x, p.z - a.z) < 1.25) {
-          const step = Math.min(d - stop, a.speed * dt);
-          x = p.x + dx / d * step;
-          z = p.z + dz / d * step;
-          p.facing = Math.atan2(dz, dx);
-          p.moving = true;
-          p.walkPhase += dt * a.speed * 2;
-        }
-      }
-    }
-    if (x !== a.x || z !== a.z) {
-      p.x = x; p.z = z;
+    const walking = input && (input.dx || input.dz) && !a.stunned && !a.dash;
+    const lead = Math.min(2.4, .5 + a.speed * ((this.ping ?? 60) / 1000 + .08));
+    if (walking && Math.hypot(p.x - a.x, p.z - a.z) < lead) {
+      const len = Math.max(1, Math.hypot(input.dx, input.dz)), step = a.speed * dt / len;
+      p.x += input.dx * step; p.z += input.dz * step;
+      if (p.attackAnim < .1) p.facing = Math.atan2(input.dz, input.dx);
+      p.moving = true;
+      p.walkPhase += dt * a.speed * 2.2;
       this.game.level.resolve(p);
     } else {
-      const factor = Math.min(1, dt * (input && a.ack !== input.serial ? 4 : 20));
+      const factor = Math.min(1, dt * (walking ? 3 : input && a.ack !== input.serial ? 1.5 : 10));
       p.x = lerp(p.x, a.x, factor);
       p.z = lerp(p.z, a.z, factor);
     }
